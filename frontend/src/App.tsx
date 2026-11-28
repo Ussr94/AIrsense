@@ -1,16 +1,42 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import MapCanvas, { type MapRoute, type MapStation } from './MapCanvas'
 import './App.css'
+import './AppEnhancements.css'
 
 type ApiState = 'checking' | 'online' | 'offline'
 type AirReading = { parameter: string; units: string | null; value: number; datetime: string | null; station: string }
 type WeatherSummary = { location: string; temperature_c: number | null; description: string | null; humidity_pct: number | null; wind_speed_m_s: number | null; observed_at: string; stored: number }
 type Coordinates = { latitude: number; longitude: number }
 type TrendPoint = { time: string; value: number }
+type ForecastPoint = {
+  hours_ahead: number
+  predicted_pm25: number
+}
+
+type ForecastResponse = {
+  source: string
+  forecast: ForecastPoint[]
+  units: string
+  lookback_hours: number
+  is_live: boolean
+  note: string
+  station: string
+  input_period: {
+    readings_used: number
+    start_timestamp: string
+    end_timestamp: string
+  }
+}
 type TripPlace = { label: string; latitude: number; longitude: number }
 type RouteAirSummary = { route_index: number; sample_count: number; measured_count: number; mean_pm25: number | null }
 
 function App() {
+  // Frontend-only demo gate. This is not production authentication.
+  const [isAuthenticated, setIsAuthenticated] = useState(false)
+  const [loginUserId, setLoginUserId] = useState('')
+  const [loginPassword, setLoginPassword] = useState('')
+  const [signedInUser, setSignedInUser] = useState('')
+  const [loginMessage, setLoginMessage] = useState('')
   const [apiState, setApiState] = useState<ApiState>('checking')
   const [influxState, setInfluxState] = useState<ApiState>('checking')
   const [coordinates, setCoordinates] = useState<Coordinates | null>(null)
@@ -21,6 +47,12 @@ function App() {
   const [areaLoading, setAreaLoading] = useState(false)
   const [areaMessage, setAreaMessage] = useState('')
   const [trendPoints, setTrendPoints] = useState<TrendPoint[]>([])
+  const [forecastData, setForecastData] =
+  useState<ForecastResponse | null>(null)
+
+const [forecastLoading, setForecastLoading] = useState(false)
+
+const [forecastMessage, setForecastMessage] = useState('')
   const [openaqConfigured, setOpenAQConfigured] = useState<boolean | null>(null)
   const [weatherConfigured, setWeatherConfigured] = useState<boolean | null>(null)
   const [tripFrom, setTripFrom] = useState('')
@@ -53,7 +85,7 @@ function App() {
   }, [])
 
   useEffect(() => {
-    fetch('http://127.0.0.1:8000/health')
+    fetch('http://127.0.0.1:8001/health')
       .then((response) => {
         if (!response.ok) throw new Error('API is unavailable')
         return response.json()
@@ -61,7 +93,7 @@ function App() {
       .then(() => setApiState('online'))
       .catch(() => setApiState('offline'))
 
-    fetch('http://127.0.0.1:8000/health/influxdb')
+    fetch('http://127.0.0.1:8001/health/influxdb')
       .then((response) => {
         if (!response.ok) throw new Error('InfluxDB is unavailable')
         return response.json()
@@ -69,7 +101,7 @@ function App() {
       .then(() => setInfluxState('online'))
       .catch(() => setInfluxState('offline'))
 
-    fetch('http://127.0.0.1:8000/health/connections')
+    fetch('http://127.0.0.1:8001/health/connections')
       .then((response) => response.ok ? response.json() : Promise.reject(new Error('Connection status unavailable')))
       .then((body) => {
         setOpenAQConfigured(Boolean(body.openaq_configured))
@@ -81,13 +113,64 @@ function App() {
       })
   }, [])
 
+  function handleLogin(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const userId = loginUserId.trim()
+    if (!userId || !loginPassword) {
+      setLoginMessage('Enter both your login ID and password.')
+      return
+    }
+    // Demo-only UI gate: credentials are not sent to the backend or persisted.
+    setSignedInUser(userId)
+    setIsAuthenticated(true)
+    setLoginPassword('')
+    setLoginMessage('')
+  }
+
+  function handleSignOut() {
+    setIsAuthenticated(false)
+    setLoginUserId('')
+    setLoginPassword('')
+    setSignedInUser('')
+  }
+
+  async function selectCity(city: string) {
+    setLocationInput(city)
+    setLocationMessage(`Looking up ${city}…`)
+    try {
+      const response = await fetch(`http://127.0.0.1:8001/api/geocode?name=${encodeURIComponent(city)}`)
+      const body = await response.json()
+      if (!response.ok) throw new Error(body.detail || `Could not look up ${city}.`)
+      const place = body.results?.[0]
+      if (!place) throw new Error(body.message || `${city} was not found.`)
+      const displayName = [place.name, place.admin1, place.country].filter(Boolean).join(', ')
+      const point = { latitude: place.latitude, longitude: place.longitude }
+      setLocation(displayName)
+      setLocationInput(displayName)
+      setCoordinates(point)
+      setMapCenter(point)
+      setLocationMessage(`Location set to ${displayName}. Load nearby readings to fetch current data.`)
+      setAirReadings([])
+      setAreaStations([])
+      setTrendPoints([])
+      setAirStation('')
+      setAirStationCoordinates(null)
+      setAirStationDistance(null)
+      setAirMessage('')
+      setWeather(null)
+      setWeatherMessage('')
+    } catch (error) {
+      setLocationMessage(error instanceof Error ? error.message : `Could not look up ${city}.`)
+    }
+  }
+
   async function saveLocation(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const nextLocation = locationInput.trim()
     if (!nextLocation) return
     setLocationMessage('Looking up that place…')
     try {
-      const response = await fetch(`http://127.0.0.1:8000/api/geocode?name=${encodeURIComponent(nextLocation)}`)
+      const response = await fetch(`http://127.0.0.1:8001/api/geocode?name=${encodeURIComponent(nextLocation)}`)
       const body = await response.json()
       if (!response.ok) throw new Error(body.detail || 'Could not look up that place.')
       const place = body.results?.[0]
@@ -155,7 +238,7 @@ function App() {
         longitude: String(coordinates.longitude),
         radius: areaRadius,
       })
-      const response = await fetch(`http://127.0.0.1:8000/api/openaq/nearby?${params}`)
+      const response = await fetch(`http://127.0.0.1:8001/api/openaq/nearby?${params}`)
       const body = await response.json()
       if (!response.ok) throw new Error(body.detail || 'Could not load air-quality readings.')
       setAirReadings(body.readings || [])
@@ -165,7 +248,7 @@ function App() {
       setAirMessage(body.message || `${body.stored} readings saved to InfluxDB.`)
       setAreaMessage('')
       try {
-        const historyResponse = await fetch(`http://127.0.0.1:8000/api/readings?start=-7d&location=${encodeURIComponent(body.station || '')}`)
+        const historyResponse = await fetch(`http://127.0.0.1:8001/api/readings?start=-7d&location=${encodeURIComponent(body.station || '')}`)
         if (historyResponse.ok) {
           const historyBody = await historyResponse.json()
           const points = (historyBody.readings || [])
@@ -198,7 +281,7 @@ function App() {
         longitude: String(coordinates.longitude),
         radius: areaRadius,
       })
-      const response = await fetch(`http://127.0.0.1:8000/api/openaq/area?${params}`)
+      const response = await fetch(`http://127.0.0.1:8001/api/openaq/area?${params}`)
       const body = await response.json()
       if (!response.ok) throw new Error(body.detail || 'Could not load nearby station data.')
       const stations: MapStation[] = body.stations || []
@@ -212,7 +295,7 @@ function App() {
   }
 
   async function lookupTripPlace(query: string): Promise<TripPlace> {
-    const response = await fetch(`http://127.0.0.1:8000/api/geocode?name=${encodeURIComponent(query)}`)
+    const response = await fetch(`http://127.0.0.1:8001/api/geocode?name=${encodeURIComponent(query)}`)
     const body = await response.json()
     if (!response.ok) throw new Error(body.detail || `Could not find ${query}.`)
     const place = body.results?.[0]
@@ -243,7 +326,7 @@ function App() {
         to_latitude: String(end.latitude),
         to_longitude: String(end.longitude),
       })
-      const routeResponse = await fetch(`http://127.0.0.1:8000/api/routes?${routeParams}`)
+      const routeResponse = await fetch(`http://127.0.0.1:8001/api/routes?${routeParams}`)
       const routeBody = await routeResponse.json()
       if (!routeResponse.ok || !routeBody.routes?.length) {
         throw new Error('No driving route was found between those places. Try a nearby landmark or full city name.')
@@ -267,7 +350,7 @@ function App() {
         return { route_index: route.id, latitude, longitude }
       }))
       try {
-        const airResponse = await fetch('http://127.0.0.1:8000/api/openaq/route-readings', {
+        const airResponse = await fetch('http://127.0.0.1:8001/api/openaq/route-readings', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ samples: samplePayload }),
@@ -323,7 +406,39 @@ function App() {
     if (document.fullscreenElement) void document.exitFullscreen()
     setMapFallbackExpanded(false)
   }
+async function loadForecast() {
+  setForecastLoading(true)
+  setForecastMessage('Generating GRU forecast...')
 
+  try {
+    const response = await fetch(
+      'http://127.0.0.1:8001/api/forecast/gru-24h/automatic'
+    )
+
+    const body = await response.json()
+
+    if (!response.ok) {
+      throw new Error(
+        body.detail || 'Could not load the GRU forecast.'
+      )
+    }
+
+    if (!Array.isArray(body.forecast) || body.forecast.length === 0) {
+      throw new Error('Forecast data is empty.')
+    }
+
+    setForecastData(body)
+    setForecastMessage('Forecast loaded successfully.')
+  } catch (error) {
+    setForecastMessage(
+      error instanceof Error
+        ? error.message
+        : 'Could not load the GRU forecast.'
+    )
+  } finally {
+    setForecastLoading(false)
+  }
+}
   async function loadWeather() {
     if (!coordinates) {
       setWeatherMessage('Set a place above first so we know which weather to load.')
@@ -336,7 +451,7 @@ function App() {
         latitude: String(coordinates.latitude),
         longitude: String(coordinates.longitude),
       })
-      const response = await fetch(`http://127.0.0.1:8000/api/weather?${params}`)
+      const response = await fetch(`http://127.0.0.1:8001/api/weather?${params}`)
       const body = await response.json()
       if (!response.ok) throw new Error(body.detail || 'Could not load weather.')
       setWeather(body)
@@ -386,6 +501,28 @@ function App() {
     day: 'numeric',
   }).format(new Date())
 
+  if (!isAuthenticated) {
+    return (
+      <main className="login-screen">
+        <section className="login-card" aria-labelledby="login-heading">
+          <div className="login-brand"><span className="brand-mark">A</span><span>AirSense</span></div>
+          <p className="eyebrow">ENVIRONMENTAL INTELLIGENCE</p>
+          <h1 id="login-heading">Welcome back</h1>
+          <p className="login-description">Sign in to open your air-quality and smart mobility dashboard.</p>
+          <form className="login-form" onSubmit={handleLogin}>
+            <label htmlFor="login-user-id">Login ID</label>
+            <input id="login-user-id" autoComplete="username" value={loginUserId} onChange={(event) => setLoginUserId(event.target.value)} placeholder="Enter your login ID" />
+            <label htmlFor="login-password">Password</label>
+            <input id="login-password" type="password" autoComplete="current-password" value={loginPassword} onChange={(event) => setLoginPassword(event.target.value)} placeholder="Enter your password" />
+            {loginMessage && <p className="location-message" role="alert">{loginMessage}</p>}
+            <button className="button button-dark" type="submit">Sign in</button>
+          </form>
+          <p className="login-demo-note">Demo sign-in: any non-empty ID and password. This screen is a frontend preview, not secure account authentication.</p>
+        </section>
+      </main>
+    )
+  }
+
   return (
     <div className="app-shell">
       <aside className="sidebar">
@@ -421,6 +558,11 @@ function App() {
           <div className="breadcrumbs"><span>Workspace</span><span className="crumb-divider">/</span><strong>Overview</strong></div>
           <div className="topbar-right">
             <span className="date-label">{dateLabel}</span>
+            <div className="signed-in-profile">
+              <span className="avatar">{(signedInUser || 'U').slice(0, 1).toUpperCase()}</span>
+              <span className="signed-in-name">{signedInUser}</span>
+              <button className="button button-light signout-button" type="button" onClick={handleSignOut}>Sign out</button>
+            </div>
             <span className={'api-pill ' + apiState}><span className="status-dot" />{apiState === 'checking' ? 'Checking API' : apiState === 'online' ? 'Backend connected' : 'Backend offline'}</span>
             <span className={'api-pill ' + influxState}><span className="status-dot" />{influxState === 'checking' ? 'Checking database' : influxState === 'online' ? 'InfluxDB connected' : 'InfluxDB offline'}</span>
           </div>
@@ -447,6 +589,12 @@ function App() {
               <button className="button button-dark" type="submit">Set location</button>
               <button className="button button-light" type="button" onClick={useCurrentLocation}>Use my location</button>
             </form>
+            <div className="city-shortcuts" aria-label="Popular cities">
+              <span className="field-label">QUICK CITY</span>
+              {['Pune', 'Mumbai', 'Delhi', 'Bengaluru', 'Chennai', 'Hyderabad', 'Kolkata'].map((city) => (
+                <button className="city-chip" key={city} type="button" onClick={() => selectCity(`${city}, India`)}>{city}</button>
+              ))}
+            </div>
             {locationMessage && <p className="location-message" role="status">{locationMessage}</p>}
           </section>
 
@@ -599,7 +747,157 @@ function App() {
             </div>
             <div className="chart-footnote">{trendPoints.length === 1 ? `Latest saved sample: ${trendPoints[0].value.toFixed(1)} µg/m³. Load readings again later to build the trend.` : 'History comes from samples saved to InfluxDB each time readings are loaded.'}</div>
           </section>
+<section className="panel trend-panel" id="forecast">
+  <div className="panel-heading">
+    <div>
+      <p className="eyebrow">GRU PREDICTION MODEL</p>
+      <h2>PM2.5 forecast · 24 hours</h2>
+    </div>
 
+    <button
+      className="button button-dark"
+      type="button"
+      onClick={loadForecast}
+      disabled={forecastLoading}
+    >
+      {forecastLoading ? 'Generating...' : 'Load GRU forecast'}
+    </button>
+  </div>
+
+  {forecastData && (
+    <>
+      <p className="chart-footnote">
+        Station: {forecastData.station}
+      </p>
+
+      <div className="trend-chart-wrap">
+        <svg
+          className="trend-chart"
+          viewBox="0 0 640 200"
+          role="img"
+          aria-label="GRU predicted PM2.5 concentration over the next 24 hours"
+        >
+          {[38, 94, 150].map((y) => (
+            <line
+              key={y}
+              x1="24"
+              x2="616"
+              y1={y}
+              y2={y}
+              className="chart-grid-line"
+            />
+          ))}
+
+          {(() => {
+            const points = forecastData.forecast
+            const values = points.map(
+              (point) => point.predicted_pm25
+            )
+
+            const min = Math.min(...values)
+            const max = Math.max(...values)
+            const spread = max - min || 1
+
+            const chartPoints = points
+              .map((point, index) => {
+                const x =
+                  24 + (index / (points.length - 1)) * 592
+
+                const y =
+                  150 -
+                  ((point.predicted_pm25 - min) / spread) * 112
+
+                return `${x},${y}`
+              })
+              .join(' ')
+
+            return (
+              <>
+                <polyline
+                  points={chartPoints}
+                  className="chart-line"
+                />
+
+                {points.map((point, index) => {
+                  const x =
+                    points.length === 1
+                      ? 320
+                      : 24 + (index / (points.length - 1)) * 592
+
+                  const y =
+                    150 -
+                    ((point.predicted_pm25 - min) / spread) * 112
+
+                  return (
+                    <circle
+                      key={point.hours_ahead}
+                      cx={x}
+                      cy={y}
+                      r="4"
+                      className="chart-point"
+                    >
+                      <title>
+                        {`+${point.hours_ahead} hours: ${point.predicted_pm25.toFixed(2)} µg/m³`}
+                      </title>
+                    </circle>
+                  )
+                })}
+
+                {points.map((point, index) => {
+                  const x =
+                    points.length === 1
+                      ? 320
+                      : 24 + (index / (points.length - 1)) * 592
+
+                  return (
+                    <text
+                      key={`forecast-label-${point.hours_ahead}`}
+                      x={x}
+                      y="178"
+                      textAnchor="middle"
+                      className="forecast-axis-label"
+                    >
+                      +{point.hours_ahead}h
+                    </text>
+                  )
+                })}
+              </>
+            )
+          })()}
+        </svg>
+      </div>
+
+      <div className="forecast-values">
+        {forecastData.forecast.map((point) => (
+          <div key={point.hours_ahead}>
+            <strong>+{point.hours_ahead}h</strong>
+            <span>
+              {point.predicted_pm25.toFixed(1)}
+            </span>
+          </div>
+        ))}
+      </div>
+
+      <p className="chart-footnote">
+        Predicted PM2.5 concentration in {forecastData.units}.
+        Uses the latest {forecastData.lookback_hours} complete
+        hourly readings from historical sensor data.
+      </p>
+
+      <p className="chart-footnote">
+        This is a model forecast, not a live measurement or
+        official AQI prediction. Verify the NO2 training and
+        sensor units before interpreting model reliability.
+      </p>
+    </>
+  )}
+
+  {forecastMessage && (
+    <p className="location-message" role="status">
+      {forecastMessage}
+    </p>
+  )}
+</section>
           <section className="integration-banner" aria-label="Environmental data connections">
             <div className="integration-symbol">↗</div>
             <div className="integration-content"><strong>Environmental data connections</strong><p>{airReadings.length && weather ? 'Live air and weather readings loaded and saved to InfluxDB.' : 'Services are checked below. Choose a city, then load air and weather data to save a local snapshot.'}</p>
