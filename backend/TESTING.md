@@ -92,3 +92,19 @@ Schedule that command hourly using Windows Task Scheduler. Set **Start in** to t
 The job's JSON output reports stations checked, points written, stale/invalid observations skipped, and per-station failures. A successful task run does not guarantee that OpenAQ publishes a new observation every hour. The collector never manufactures missing timestamps or fills gaps. The GRU endpoint must continue to reject inputs that do not contain 24 real, consecutive hourly observations.
 
 The collector uses OpenAQ's published parameter units in its source metadata but the existing InfluxDB schema stores numeric values without a per-point unit field. Before using a station for GRU inference, verify that its NO2 unit matches the unit used to train the model. Do not combine stations or unit systems in one training/inference series.
+
+## Reproduce the committed multi-horizon GRU evaluation
+
+The saved held-out predictions can be independently evaluated without TensorFlow
+or retraining. From the `backend` directory, run:
+
+```bash
+python evaluate_gru_predictions.py
+```
+
+The evaluator recomputes MAE, RMSE, R², persistence-baseline MAE/RMSE, and the
+number of rows where GRU absolute error is lower than persistence at each
+forecast horizon. It reads `Data/gru_3h_to_24h_predictions.csv`; it does not
+retrain the network or change the saved model. Treat these as metrics on the
+committed held-out prediction artifact, not proof of generalization to other
+stations or future periods.
