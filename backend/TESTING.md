@@ -45,3 +45,24 @@ The returned PM2.5 value is an IDW spatial estimate, not a direct measurement an
 The GRU forecast depends on the configured InfluxDB sensor data and the committed model/scaler artifacts. Its quality must be judged using the committed MAE/RMSE/R² evaluation against the persistence baseline. Do not describe the forecast as accurate or production-validated where the model does not outperform that baseline.
 
 Live OpenAQ, InfluxDB, routing, weather, and model-inference integration checks require the relevant services and valid local configuration. They are not covered by the isolated IDW unit tests.
+
+
+## Configure the automatic GRU forecast station
+
+The automatic GRU input preview no longer selects hard-coded Delhi sensor labels.
+Set `GRU_FORECAST_LOCATION` in the backend's private local `.env` file to the exact
+InfluxDB `location` tag for one station that records all three fields:
+`pm25`, `pm10`, and `no2`.
+
+For example, use the exact location label returned by `GET /api/readings`; do
+not copy this illustrative value unless it exists in your bucket:
+
+```env
+GRU_FORECAST_LOCATION="Exact station location label"
+```
+
+The automatic endpoint requires 24 complete, consecutive hourly rows and rejects
+the input if its newest complete row is more than three hours old. It returns
+HTTP 503 when these requirements are not met. It does not fill missing hours
+with invented or copied readings. The NO2 unit in the training data must match
+the selected InfluxDB station's NO2 unit before predictions are interpreted.
