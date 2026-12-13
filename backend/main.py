@@ -1840,9 +1840,9 @@ def preview_gru_24h_input(
         )
         return parse_influx_csv(run_flux_query(flux))
 
-    rows = query_station(preferred_location) if preferred_location else []
-    if not rows:
-        rows = query_station(None)
+    # Always inspect all stations. A configured station may contain many
+    # historical rows while another station has fresher usable observations.
+    rows = query_station(None)
 
     by_station: dict[str, list[dict]] = {}
     for row in rows:
@@ -1887,7 +1887,8 @@ def preview_gru_24h_input(
                     run_length = 1
                 consecutive = max(consecutive, run_length)
         is_usable = len(valid) >= 24 and consecutive >= 24 and 0 <= latest_age <= 3
-        return (is_usable, -latest_age, len(valid), station_name, valid)
+        preferred_tie_break = int(station_name == preferred_location)
+        return (is_usable, -latest_age, len(valid), preferred_tie_break, station_name, valid)
 
     candidates = [station_quality(item) for item in by_station.items()]
     if not candidates:
@@ -1898,10 +1899,15 @@ def preview_gru_24h_input(
 
     # Prefer a station that can actually support a live forecast. Otherwise
     # return the freshest station preview so the caller can explain the gap.
-    candidates.sort(key=lambda candidate: (candidate[0], candidate[1], candidate[2]), reverse=True)
+    candidates.sort(
+        key=lambda candidate: (
+            candidate[0], candidate[1], candidate[2], candidate[3]
+        ),
+        reverse=True,
+    )
     usable = [candidate for candidate in candidates if candidate[0]]
     selected = usable[0] if usable else candidates[0]
-    _is_usable, _freshness, _count, station_name, valid = selected
+    _is_usable, _freshness, _count, _preferred, station_name, valid = selected
     selected_rows = [row for _timestamp, row in valid][-100:]
     latest_age = (
         (now - valid[-1][0]).total_seconds() / 3600 if valid else None
