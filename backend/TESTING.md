@@ -47,25 +47,35 @@ The GRU forecast depends on the configured InfluxDB sensor data and the committe
 Live OpenAQ, InfluxDB, routing, weather, and model-inference integration checks require the relevant services and valid local configuration. They are not covered by the isolated IDW unit tests.
 
 
-## Configure the automatic GRU forecast station
+## GRU training provenance and automatic input
 
-The automatic GRU input preview no longer selects hard-coded Delhi sensor labels.
-Set `GRU_FORECAST_LOCATION` in the backend's private local `.env` file to the exact
-InfluxDB `location` tag for one station that records all three fields:
-`pm25`, `pm10`, and `no2`.
+The committed GRU training dataset (`Data/air_quality_hourly_with_gaps.csv`) is
+derived from the R K Puram, Delhi - DPCC series. Its pollutant columns are
+PM2.5 and PM10 in µg/m³ and NO2 in ppb, as recorded in the source sensor
+inventory. The automatic preview is therefore deliberately restricted to the
+exact InfluxDB location tag `R K Puram, Delhi - DPCC`. It must not silently
+substitute a Pune station or combine stations. A different station requires a
+station-specific dataset, unit audit, retraining, and evaluation first.
 
-For example, use the exact location label returned by `GET /api/readings`; do
-not copy this illustrative value unless it exists in your bucket:
+The automatic endpoint requires 24 complete, consecutive hourly rows from that
+training station and rejects input when its newest complete row is more than
+three hours old. It returns HTTP 503 when these requirements are not met. It
+does not fill missing hours with invented or copied readings. An explicit
+request for another station returns HTTP 409.
 
-```env
-GRU_FORECAST_LOCATION="Exact station location label"
-```
+The existing committed evaluation is not evidence that the GRU is better than
+the persistence baseline. In `Data/clean_model_summary.csv`, the baseline has
+MAE 17.86 and RMSE 24.27, while the GRU has MAE 24.68 and RMSE 33.24 on that
+evaluation. The multi-horizon report in `Data/gru_3h_to_24h_metrics.csv` also
+shows the GRU losing to persistence at several horizons, especially +24h
+(GRU MAE 38.64 vs baseline MAE 24.12). Do not describe the model as accurate
+or production-validated until a reproducible evaluation demonstrates otherwise.
 
-The automatic endpoint requires 24 complete, consecutive hourly rows and rejects
-the input if its newest complete row is more than three hours old. It returns
-HTTP 503 when these requirements are not met. It does not fill missing hours
-with invented or copied readings. The NO2 unit in the training data must match
-the selected InfluxDB station's NO2 unit before predictions are interpreted.
+## Spatial interpolation scope
+
+The implemented spatial interpolation endpoint is IDW (`POST /api/spatial/idw`).
+A validated Kriging implementation is not currently present. Do not describe
+Kriging as a completed feature until it is implemented and tested.
 
 ## Scheduled OpenAQ collection (one-shot job)
 
