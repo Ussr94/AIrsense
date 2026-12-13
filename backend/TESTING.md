@@ -66,3 +66,19 @@ the input if its newest complete row is more than three hours old. It returns
 HTTP 503 when these requirements are not met. It does not fill missing hours
 with invented or copied readings. The NO2 unit in the training data must match
 the selected InfluxDB station's NO2 unit before predictions are interpreted.
+
+## Scheduled OpenAQ collection (one-shot job)
+
+`collect_openaq_hourly.py` is a one-shot collector intended to be invoked by Windows Task Scheduler or cron. It queries nearby OpenAQ monitoring locations, fetches each location's latest observations, and writes only valid PM2.5, PM10, and NO2 observations whose provider timestamps are within the configured freshness window. The original provider timestamp is retained.
+
+From the `backend` directory, run a single collection manually:
+
+```powershell
+python collect_openaq_hourly.py --latitude 18.5204 --longitude 73.8567 --radius-m 25000 --max-age-hours 6
+```
+
+Schedule that command hourly using Windows Task Scheduler. Set **Start in** to the absolute `backend` directory and use the same Python interpreter/environment that runs the API. Ensure the task process receives the same InfluxDB and OpenAQ environment variables as the backend; do not put secrets in the task command or commit them to the repository.
+
+The job's JSON output reports stations checked, points written, stale/invalid observations skipped, and per-station failures. A successful task run does not guarantee that OpenAQ publishes a new observation every hour. The collector never manufactures missing timestamps or fills gaps. The GRU endpoint must continue to reject inputs that do not contain 24 real, consecutive hourly observations.
+
+The collector uses OpenAQ's published parameter units in its source metadata but the existing InfluxDB schema stores numeric values without a per-point unit field. Before using a station for GRU inference, verify that its NO2 unit matches the unit used to train the model. Do not combine stations or unit systems in one training/inference series.
