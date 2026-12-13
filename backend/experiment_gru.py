@@ -96,6 +96,7 @@ def scale_x(values, scaler):
 
 
 def make_model(units: int, dropout: float):
+    import tensorflow as tf
     from tensorflow.keras import Sequential
     from tensorflow.keras.layers import Dense, Dropout, GRU, Input
     model = Sequential([
@@ -121,6 +122,7 @@ def main():
     import joblib
     import tensorflow as tf
     from sklearn.preprocessing import MinMaxScaler
+    from tensorflow.keras.callbacks import EarlyStopping
 
     np.random.seed(SEED)
     tf.keras.utils.set_random_seed(SEED)
