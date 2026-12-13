@@ -19,7 +19,7 @@ class TestOrdinaryKriging(unittest.TestCase):
         estimate, variance = ordinary_kriging(self.stations, 0.4, 0.4)
         self.assertTrue(math.isfinite(estimate))
         self.assertTrue(math.isfinite(variance))
-        self.assertGreaterEqual(variance, 0.0)
+        self.assertGreater(variance, 0.0)
 
     def test_exact_station_reproduces_observation(self):
         estimate, _ = ordinary_kriging(self.stations, 0.0, 0.0)
