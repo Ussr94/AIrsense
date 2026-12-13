@@ -5,7 +5,7 @@ import os
 import re
 import threading
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from io import StringIO
 from pathlib import Path
 from urllib.error import HTTPError, URLError
@@ -2391,12 +2391,22 @@ def get_openaq_locations(
 @app.get("/api/openaq/historical")
 def get_openaq_historical(
     sensor_id: int = Query(ge=1),
-    datetime_from: str = Query(default="2026-11-16T00:00:00Z"),
-    datetime_to: str = Query(default="2026-11-23T23:59:59Z"),
+    datetime_from: str | None = Query(default=None),
+    datetime_to: str | None = Query(default=None),
     page: int = Query(default=1, ge=1),
     limit: int = Query(default=100, ge=1, le=1000),
 ):
-    """Get historical hourly measurements for one OpenAQ sensor."""
+    """Get historical hourly measurements for one OpenAQ sensor.
+
+    When callers omit the range, return the most recent 48 hours instead of a
+    fixed calendar window that becomes stale as time passes.
+    """
+    now = datetime.now(timezone.utc)
+    if datetime_from is None:
+        datetime_from = (now - timedelta(hours=48)).isoformat().replace("+00:00", "Z")
+    if datetime_to is None:
+        datetime_to = now.isoformat().replace("+00:00", "Z")
+
     response = openaq_get(
         f"sensors/{sensor_id}/hours",
         {
