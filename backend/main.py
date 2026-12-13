@@ -2094,16 +2094,31 @@ def get_route_air_quality(request: RouteAirRequest):
                 "datetime": utc_time,
             })
 
-            if observed_at is not None:
-                write_influx_point(
-                    "air_quality", field, numeric_value, station_label, observed_at
+            if field in {"pm25", "pm2.5", "pm2_5"} and observed_at is not None:
+                # Convert to the response's declared µg/m³ unit before comparing
+                # or summarizing route samples. Unsupported units are not usable.
+                unit = str(parameter.get("units") or "").lower().strip()
+                unit = (
+                    unit.replace("µ", "u")
+                    .replace("μ", "u")
+                    .replace("³", "3")
+                    .replace(" ", "")
                 )
+                if unit in {"ug/m3", "ugm-3"}:
+                    value_ug_m3 = numeric_value
+                    normalized_unit = "µg/m³"
+                elif unit in {"mg/m3", "mgm-3"}:
+                    value_ug_m3 = numeric_value * 1000.0
+                    normalized_unit = "µg/m³"
+                else:
+                    continue
 
-            if field in {"pm25", "pm2.5"} and observed_at is not None:
-                # Keep the newest PM2.5 observation if an API response contains duplicates.
+                # Keep the newest supported PM2.5 observation if the API
+                # response contains duplicates. Route lookup must not depend
+                # on InfluxDB being available; persistence is a separate action.
                 if pm25_observed_at is None or observed_at > pm25_observed_at:
-                    pm25 = numeric_value
-                    pm25_units = parameter.get("units")
+                    pm25 = value_ug_m3
+                    pm25_units = normalized_unit
                     pm25_observed_at = observed_at
 
         age_hours = None
