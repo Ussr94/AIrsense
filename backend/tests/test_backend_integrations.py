@@ -46,6 +46,37 @@ class TestInfluxParsing(unittest.TestCase):
         self.assertNotIn("result", rows[0])
 
 
+class TestStationAQIProvenance(unittest.TestCase):
+    def test_aqi_reports_station_from_sensor_inventory(self):
+        csv = (
+            "#datatype,string,long,dateTime:RFC3339,double,string,string\\n"
+            "#group,false,false,false,false,true,true\\n"
+            "result,table,_time,_value,_field,location\\n"
+            ",,2026-12-13T06:00:00Z,25,pm25,OpenAQ sensor 12234787\\n"
+        )
+        with (
+            patch.object(main, "influx_settings", return_value=("url", "org", "bucket", "token")),
+            patch.object(main, "run_flux_query", return_value=csv),
+        ):
+            result = main.get_station_aqi()
+        self.assertEqual(result["station"], "R K Puram, Delhi - DPCC")
+        self.assertEqual(result["pollutants"]["pm25"]["station"], result["station"])
+
+    def test_aqi_rejects_sensors_from_different_stations(self):
+        with patch.object(main, "influx_settings", return_value=("url", "org", "bucket", "token")):
+            with self.assertRaises(HTTPException) as caught:
+                main.get_station_aqi(pm25_sensor_id=12234787, pm10_sensor_id=12234786, no2_sensor_id=12234793)
+        self.assertEqual(caught.exception.status_code, 422)
+        self.assertIn("same monitoring station", caught.exception.detail)
+
+    def test_aqi_rejects_sensor_with_wrong_pollutant(self):
+        with patch.object(main, "influx_settings", return_value=("url", "org", "bucket", "token")):
+            with self.assertRaises(HTTPException) as caught:
+                main.get_station_aqi(pm25_sensor_id=12234787, pm10_sensor_id=12234786, no2_sensor_id=12234785)
+        self.assertEqual(caught.exception.status_code, 422)
+        self.assertIn("measures o3", caught.exception.detail)
+
+
 class TestOpenAQAndIDW(unittest.TestCase):
     def _station_payload(self):
         now = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
