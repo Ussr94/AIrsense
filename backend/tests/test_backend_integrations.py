@@ -82,8 +82,10 @@ class TestOpenAQAndIDW(unittest.TestCase):
                 return latest[int(path.split("/")[1])]
             self.fail(f"Unexpected OpenAQ path: {path}")
 
-        with patch.object(main, "openaq_get", side_effect=fake_openaq):
-            result = main.predict_spatial_pm25(
+        with (
+            patch.object(main, "openaq_get", side_effect=fake_openaq),
+            patch.object(main, "write_influx_point") as write_point,
+        ):
                 main.IDWRequest(latitude=18.52, longitude=73.85)
             )
 
