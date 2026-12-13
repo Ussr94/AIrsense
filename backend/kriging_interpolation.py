@@ -109,9 +109,16 @@ def ordinary_kriging(df, latitude, longitude):
         raise ValueError("Kriging system is singular for these station locations.") from exc
 
     estimate = float(np.dot(weights[:n], values))
-    variance = float(np.dot(weights, rhs))
+    # For [Gamma 1; 1^T 0] [w; mu] = [gamma0; 1], variance is
+    # w^T gamma0 + mu. Omitting mu can create a false zero after clipping.
+    variance = float(np.dot(weights[:n], rhs[:n]) + weights[n])
     if not math.isfinite(estimate) or not math.isfinite(variance):
         raise ValueError("Kriging produced a non-finite result.")
+    if variance < -1e-7:
+        raise ValueError(
+            "Kriging produced a materially negative variance; the fitted "
+            "semivariogram is not valid for these stations."
+        )
     return estimate, max(0.0, variance)
 
 
@@ -169,9 +176,14 @@ def leave_one_out_validation(df, minimum_stations=5):
     idw_errors = np.asarray([row["idw_error"] for row in rows], dtype=float)
     mae = float(np.mean(np.abs(errors)))
     idw_mae = float(np.mean(np.abs(idw_errors)))
+    negative_predictions = sum(
+        1 for row in rows if row["kriging_predicted_pm25"] < 0
+    )
     return {
         "validation_method": "leave_one_station_out",
         "station_count": len(rows),
+        "kriging_usable": negative_predictions == 0,
+        "negative_prediction_count": negative_predictions,
         "kriging": {
             "mae": mae,
             "rmse": float(np.sqrt(np.mean(errors ** 2))),
