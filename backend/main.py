@@ -2396,63 +2396,112 @@ def get_openaq_historical(
     page: int = Query(default=1, ge=1),
     limit: int = Query(default=100, ge=1, le=1000),
 ):
-    """Get historical hourly measurements for one OpenAQ sensor.
-
-    When callers omit the range, return the most recent 48 hours instead of a
-    fixed calendar window that becomes stale as time passes.
-    """
+    """Fetch historical sensor hours and store normalized canonical units."""
     now = datetime.now(timezone.utc)
     if datetime_from is None:
         datetime_from = (now - timedelta(hours=48)).isoformat().replace("+00:00", "Z")
     if datetime_to is None:
         datetime_to = now.isoformat().replace("+00:00", "Z")
 
+    def parse_range(value: str) -> datetime:
+        try:
+            parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except (AttributeError, TypeError, ValueError) as exc:
+            raise HTTPException(status_code=422, detail="Date range must use ISO-8601 timestamps.") from exc
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=timezone.utc)
+        return parsed.astimezone(timezone.utc)
+
+    range_start = parse_range(datetime_from)
+    range_end = parse_range(datetime_to)
+    if range_start > range_end:
+        raise HTTPException(status_code=422, detail="datetime_from must be earlier than or equal to datetime_to.")
+
     response = openaq_get(
         f"sensors/{sensor_id}/hours",
         {
-            "datetime_from": datetime_from,
-            "datetime_to": datetime_to,
+            "datetime_from": range_start.isoformat().replace("+00:00", "Z"),
+            "datetime_to": range_end.isoformat().replace("+00:00", "Z"),
             "page": str(page),
             "limit": str(limit),
         },
     )
 
     results = response.get("results", [])
-    
     saved_count = 0
+    skipped_invalid = 0
 
     for item in results:
+        parameter = item.get("parameter") or {}
+        parameter_name = str(parameter.get("name") or "").strip().lower()
+        aliases = {
+            "pm2.5": "pm25", "pm2_5": "pm25",
+            "nitrogen dioxide": "no2",
+        }
+        field = aliases.get(parameter_name, parameter_name)
+        unit = parameter.get("units") or parameter.get("unit")
         value = item.get("value")
-        if value is None:
-            continue
 
         try:
             numeric_value = float(value)
         except (TypeError, ValueError):
+            skipped_invalid += 1
+            continue
+        if not math.isfinite(numeric_value) or numeric_value < 0:
+            skipped_invalid += 1
+            continue
+
+        normalized_unit = (
+            str(unit or "").strip().lower()
+            .replace("µ", "u").replace("μ", "u").replace("³", "3")
+            .replace(" ", "")
+        )
+        if field in {"pm25", "pm10"}:
+            if normalized_unit in {"ug/m3", "ugm-3"}:
+                pass
+            elif normalized_unit in {"mg/m3", "mgm-3"}:
+                numeric_value *= 1000.0
+            else:
+                skipped_invalid += 1
+                continue
+        elif field == "no2":
+            # Keep NO2 in ppb, matching the committed GRU training series.
+            if normalized_unit == "ppb":
+                pass
+            elif normalized_unit == "ppm":
+                numeric_value *= 1000.0
+            elif normalized_unit in {"ug/m3", "ugm-3"}:
+                numeric_value *= 24.45 / 46.0055
+            elif normalized_unit in {"mg/m3", "mgm-3"}:
+                numeric_value *= 1000.0 * 24.45 / 46.0055
+            else:
+                skipped_invalid += 1
+                continue
+        else:
+            # Only canonical pollutants used by the model/AQI pipeline are stored here.
+            skipped_invalid += 1
             continue
 
         if not math.isfinite(numeric_value):
-            continue
-
-        parameter = item.get("parameter") or {}
-        field = str(parameter.get("name") or "").lower().strip()
-
-        if not re.fullmatch(r"[a-z0-9_-]+", field):
+            skipped_invalid += 1
             continue
 
         period = item.get("period") or {}
         datetime_info = period.get("datetimeTo") or period.get("datetimeFrom") or {}
         utc_time = datetime_info.get("utc")
-
-        observed_at = None
-        if utc_time:
-            try:
-                observed_at = datetime.fromisoformat(
-                    utc_time.replace("Z", "+00:00")
-                )
-            except ValueError:
-                continue
-        else:
+        if not utc_time:
+            skipped_invalid += 1
+            continue
+        try:
+            observed_at = datetime.fromisoformat(utc_time.replace("Z", "+00:00"))
+        except (AttributeError, TypeError, ValueError):
+            skipped_invalid += 1
+            continue
+        if observed_at.tzinfo is None:
+            observed_at = observed_at.replace(tzinfo=timezone.utc)
+        observed_at = observed_at.astimezone(timezone.utc)
+        if observed_at < range_start or observed_at > range_end:
+            skipped_invalid += 1
             continue
 
         write_influx_point(
@@ -2462,7 +2511,6 @@ def get_openaq_historical(
             f"OpenAQ sensor {sensor_id}",
             observed_at,
         )
-
         saved_count += 1
 
     return {
@@ -2470,6 +2518,8 @@ def get_openaq_historical(
         "sensor_id": sensor_id,
         "count": len(results),
         "saved_to_influxdb": saved_count,
+        "skipped_invalid_or_unsupported": skipped_invalid,
+        "storage_units": {"pm25": "µg/m³", "pm10": "µg/m³", "no2": "ppb"},
         "meta": response.get("meta"),
         "results": results,
     }
