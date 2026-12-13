@@ -1,0 +1,56 @@
+[
+    {
+        "station": "Punjabi Bagh, Delhi - DPCC",
+        "location_id": 50,
+        "sensor_id": 12234793,
+        "parameter": "no2",
+        "units": "ppb",
+        "latitude": 28.674045,
+        "longitude": 77.131023
+    },
+    {
+        "station": "Punjabi Bagh, Delhi - DPCC",
+        "location_id": 50,
+        "sensor_id": 14340716,
+        "parameter": "nox",
+        "units": "ppb",
+        "latitude": 28.674045,
+        "longitude": 77.131023
+    },
+    {
+        "station": "Punjabi Bagh, Delhi - DPCC",
+        "location_id": 50,
+        "sensor_id": 12234794,
+        "parameter": "o3",
+        "units": "\u00b5g/m\u00b3",
+        "latitude": 28.674045,
+        "longitude": 77.131023
+    },
+    {
+        "station": "Punjabi Bagh, Delhi - DPCC",
+        "location_id": 50,
+        "sensor_id": 12234795,
+        "parameter": "pm10",
+        "units": "\u00b5g/m\u00b3",
+        "latitude": 28.674045,
+        "longitude": 77.131023
+    },
+    {
+        "station": "Punjabi Bagh, Delhi - DPCC",
+        "location_id": 50,
+        "sensor_id": 12234796,
+        "parameter": "pm25",
+        "units": "\u00b5g/m\u00b3",
+        "latitude": 28.674045,
+        "longitude": 77.131023
+    },
+    {
+        "station": "Punjabi Bagh, Delhi - DPCC",
+        "location_id": 50,
+        "sensor_id": 12234798,
+        "parameter": "so2",
+        "units": "ppb",
+        "latitude": 28.674045,
+        "longitude": 77.131023
+    }
+]

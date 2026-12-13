@@ -1,0 +1,29 @@
+[
+    {
+        "station": "Vikas Sadan, Gurugram - HSPCB",
+        "location_id": 301,
+        "sensor_id": 14258983,
+        "parameter": "co",
+        "units": "ppb",
+        "latitude": 28.4501238,
+        "longitude": 77.0263051
+    },
+    {
+        "station": "Vikas Sadan, Gurugram - HSPCB",
+        "location_id": 301,
+        "sensor_id": 14258984,
+        "parameter": "no",
+        "units": "ppb",
+        "latitude": 28.4501238,
+        "longitude": 77.0263051
+    },
+    {
+        "station": "Vikas Sadan, Gurugram - HSPCB",
+        "location_id": 301,
+        "sensor_id": 14258985,
+        "parameter": "no2",
+        "units": "ppb",
+        "latitude": 28.4501238,
+        "longitude": 77.0263051
+    }
+]

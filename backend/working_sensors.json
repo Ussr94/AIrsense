@@ -1,0 +1,434 @@
+[
+    {
+        "station": "R K Puram, Delhi - DPCC",
+        "location_id": 17,
+        "sensor_id": 12234782,
+        "parameter": "co",
+        "units": "ppb",
+        "latitude": 28.563262,
+        "longitude": 77.186937
+    },
+    {
+        "station": "R K Puram, Delhi - DPCC",
+        "location_id": 17,
+        "sensor_id": 12234783,
+        "parameter": "no",
+        "units": "ppb",
+        "latitude": 28.563262,
+        "longitude": 77.186937
+    },
+    {
+        "station": "R K Puram, Delhi - DPCC",
+        "location_id": 17,
+        "sensor_id": 12234784,
+        "parameter": "no2",
+        "units": "ppb",
+        "latitude": 28.563262,
+        "longitude": 77.186937
+    },
+    {
+        "station": "R K Puram, Delhi - DPCC",
+        "location_id": 17,
+        "sensor_id": 14340713,
+        "parameter": "nox",
+        "units": "ppb",
+        "latitude": 28.563262,
+        "longitude": 77.186937
+    },
+    {
+        "station": "R K Puram, Delhi - DPCC",
+        "location_id": 17,
+        "sensor_id": 12234785,
+        "parameter": "o3",
+        "units": "\u00b5g/m\u00b3",
+        "latitude": 28.563262,
+        "longitude": 77.186937
+    },
+    {
+        "station": "R K Puram, Delhi - DPCC",
+        "location_id": 17,
+        "sensor_id": 12234786,
+        "parameter": "pm10",
+        "units": "\u00b5g/m\u00b3",
+        "latitude": 28.563262,
+        "longitude": 77.186937
+    },
+    {
+        "station": "R K Puram, Delhi - DPCC",
+        "location_id": 17,
+        "sensor_id": 12234787,
+        "parameter": "pm25",
+        "units": "\u00b5g/m\u00b3",
+        "latitude": 28.563262,
+        "longitude": 77.186937
+    },
+    {
+        "station": "R K Puram, Delhi - DPCC",
+        "location_id": 17,
+        "sensor_id": 12234789,
+        "parameter": "so2",
+        "units": "ppb",
+        "latitude": 28.563262,
+        "longitude": 77.186937
+    },
+    {
+        "station": "Punjabi Bagh, Delhi - DPCC",
+        "location_id": 50,
+        "sensor_id": 12234791,
+        "parameter": "co",
+        "units": "ppb",
+        "latitude": 28.674045,
+        "longitude": 77.131023
+    },
+    {
+        "station": "Punjabi Bagh, Delhi - DPCC",
+        "location_id": 50,
+        "sensor_id": 12234792,
+        "parameter": "no",
+        "units": "ppb",
+        "latitude": 28.674045,
+        "longitude": 77.131023
+    },
+    {
+        "station": "Punjabi Bagh, Delhi - DPCC",
+        "location_id": 50,
+        "sensor_id": 12234793,
+        "parameter": "no2",
+        "units": "ppb",
+        "latitude": 28.674045,
+        "longitude": 77.131023
+    },
+    {
+        "station": "Punjabi Bagh, Delhi - DPCC",
+        "location_id": 50,
+        "sensor_id": 14340716,
+        "parameter": "nox",
+        "units": "ppb",
+        "latitude": 28.674045,
+        "longitude": 77.131023
+    },
+    {
+        "station": "Punjabi Bagh, Delhi - DPCC",
+        "location_id": 50,
+        "sensor_id": 12234794,
+        "parameter": "o3",
+        "units": "\u00b5g/m\u00b3",
+        "latitude": 28.674045,
+        "longitude": 77.131023
+    },
+    {
+        "station": "Punjabi Bagh, Delhi - DPCC",
+        "location_id": 50,
+        "sensor_id": 12234795,
+        "parameter": "pm10",
+        "units": "\u00b5g/m\u00b3",
+        "latitude": 28.674045,
+        "longitude": 77.131023
+    },
+    {
+        "station": "Punjabi Bagh, Delhi - DPCC",
+        "location_id": 50,
+        "sensor_id": 12234796,
+        "parameter": "pm25",
+        "units": "\u00b5g/m\u00b3",
+        "latitude": 28.674045,
+        "longitude": 77.131023
+    },
+    {
+        "station": "Punjabi Bagh, Delhi - DPCC",
+        "location_id": 50,
+        "sensor_id": 12234798,
+        "parameter": "so2",
+        "units": "ppb",
+        "latitude": 28.674045,
+        "longitude": 77.131023
+    },
+    {
+        "station": "Anand Vihar, New Delhi - DPCC",
+        "location_id": 235,
+        "sensor_id": 12235605,
+        "parameter": "co",
+        "units": "ppb",
+        "latitude": 28.646835,
+        "longitude": 77.316032
+    },
+    {
+        "station": "Anand Vihar, New Delhi - DPCC",
+        "location_id": 235,
+        "sensor_id": 12235606,
+        "parameter": "no",
+        "units": "ppb",
+        "latitude": 28.646835,
+        "longitude": 77.316032
+    },
+    {
+        "station": "Anand Vihar, New Delhi - DPCC",
+        "location_id": 235,
+        "sensor_id": 12235607,
+        "parameter": "no2",
+        "units": "ppb",
+        "latitude": 28.646835,
+        "longitude": 77.316032
+    },
+    {
+        "station": "Anand Vihar, New Delhi - DPCC",
+        "location_id": 235,
+        "sensor_id": 14340864,
+        "parameter": "nox",
+        "units": "ppb",
+        "latitude": 28.646835,
+        "longitude": 77.316032
+    },
+    {
+        "station": "Anand Vihar, New Delhi - DPCC",
+        "location_id": 235,
+        "sensor_id": 12235608,
+        "parameter": "o3",
+        "units": "\u00b5g/m\u00b3",
+        "latitude": 28.646835,
+        "longitude": 77.316032
+    },
+    {
+        "station": "Anand Vihar, New Delhi - DPCC",
+        "location_id": 235,
+        "sensor_id": 12235609,
+        "parameter": "pm10",
+        "units": "\u00b5g/m\u00b3",
+        "latitude": 28.646835,
+        "longitude": 77.316032
+    },
+    {
+        "station": "Anand Vihar, New Delhi - DPCC",
+        "location_id": 235,
+        "sensor_id": 12235610,
+        "parameter": "pm25",
+        "units": "\u00b5g/m\u00b3",
+        "latitude": 28.646835,
+        "longitude": 77.316032
+    },
+    {
+        "station": "Anand Vihar, New Delhi - DPCC",
+        "location_id": 235,
+        "sensor_id": 12235612,
+        "parameter": "so2",
+        "units": "ppb",
+        "latitude": 28.646835,
+        "longitude": 77.316032
+    },
+    {
+        "station": "Vikas Sadan, Gurugram - HSPCB",
+        "location_id": 301,
+        "sensor_id": 14258983,
+        "parameter": "co",
+        "units": "ppb",
+        "latitude": 28.4501238,
+        "longitude": 77.0263051
+    },
+    {
+        "station": "Vikas Sadan, Gurugram - HSPCB",
+        "location_id": 301,
+        "sensor_id": 14258984,
+        "parameter": "no",
+        "units": "ppb",
+        "latitude": 28.4501238,
+        "longitude": 77.0263051
+    },
+    {
+        "station": "Vikas Sadan, Gurugram - HSPCB",
+        "location_id": 301,
+        "sensor_id": 14258985,
+        "parameter": "no2",
+        "units": "ppb",
+        "latitude": 28.4501238,
+        "longitude": 77.0263051
+    },
+    {
+        "station": "Vikas Sadan, Gurugram - HSPCB",
+        "location_id": 301,
+        "sensor_id": 14341789,
+        "parameter": "nox",
+        "units": "ppb",
+        "latitude": 28.4501238,
+        "longitude": 77.0263051
+    },
+    {
+        "station": "Vikas Sadan, Gurugram - HSPCB",
+        "location_id": 301,
+        "sensor_id": 14258986,
+        "parameter": "o3",
+        "units": "\u00b5g/m\u00b3",
+        "latitude": 28.4501238,
+        "longitude": 77.0263051
+    },
+    {
+        "station": "Vikas Sadan, Gurugram - HSPCB",
+        "location_id": 301,
+        "sensor_id": 14258987,
+        "parameter": "pm10",
+        "units": "\u00b5g/m\u00b3",
+        "latitude": 28.4501238,
+        "longitude": 77.0263051
+    },
+    {
+        "station": "Vikas Sadan, Gurugram - HSPCB",
+        "location_id": 301,
+        "sensor_id": 14258988,
+        "parameter": "pm25",
+        "units": "\u00b5g/m\u00b3",
+        "latitude": 28.4501238,
+        "longitude": 77.0263051
+    },
+    {
+        "station": "Vikas Sadan, Gurugram - HSPCB",
+        "location_id": 301,
+        "sensor_id": 14258990,
+        "parameter": "so2",
+        "units": "ppb",
+        "latitude": 28.4501238,
+        "longitude": 77.0263051
+    },
+    {
+        "station": "Zoo Park, Hyderabad - TSPCB",
+        "location_id": 407,
+        "sensor_id": 12235578,
+        "parameter": "co",
+        "units": "ppb",
+        "latitude": 17.349694,
+        "longitude": 78.451437
+    },
+    {
+        "station": "Zoo Park, Hyderabad - TSPCB",
+        "location_id": 407,
+        "sensor_id": 12235579,
+        "parameter": "no",
+        "units": "ppb",
+        "latitude": 17.349694,
+        "longitude": 78.451437
+    },
+    {
+        "station": "Zoo Park, Hyderabad - TSPCB",
+        "location_id": 407,
+        "sensor_id": 12235580,
+        "parameter": "no2",
+        "units": "ppb",
+        "latitude": 17.349694,
+        "longitude": 78.451437
+    },
+    {
+        "station": "Zoo Park, Hyderabad - TSPCB",
+        "location_id": 407,
+        "sensor_id": 14340861,
+        "parameter": "nox",
+        "units": "ppb",
+        "latitude": 17.349694,
+        "longitude": 78.451437
+    },
+    {
+        "station": "Zoo Park, Hyderabad - TSPCB",
+        "location_id": 407,
+        "sensor_id": 12235581,
+        "parameter": "o3",
+        "units": "\u00b5g/m\u00b3",
+        "latitude": 17.349694,
+        "longitude": 78.451437
+    },
+    {
+        "station": "Zoo Park, Hyderabad - TSPCB",
+        "location_id": 407,
+        "sensor_id": 12235582,
+        "parameter": "pm10",
+        "units": "\u00b5g/m\u00b3",
+        "latitude": 17.349694,
+        "longitude": 78.451437
+    },
+    {
+        "station": "Zoo Park, Hyderabad - TSPCB",
+        "location_id": 407,
+        "sensor_id": 12235583,
+        "parameter": "pm25",
+        "units": "\u00b5g/m\u00b3",
+        "latitude": 17.349694,
+        "longitude": 78.451437
+    },
+    {
+        "station": "Zoo Park, Hyderabad - TSPCB",
+        "location_id": 407,
+        "sensor_id": 12235585,
+        "parameter": "so2",
+        "units": "ppb",
+        "latitude": 17.349694,
+        "longitude": 78.451437
+    },
+    {
+        "station": "Sanjay Palace, Agra - UPPCB",
+        "location_id": 860,
+        "sensor_id": 12235657,
+        "parameter": "co",
+        "units": "ppb",
+        "latitude": 27.19865833,
+        "longitude": 78.00598056
+    },
+    {
+        "station": "Sanjay Palace, Agra - UPPCB",
+        "location_id": 860,
+        "sensor_id": 12235658,
+        "parameter": "no",
+        "units": "ppb",
+        "latitude": 27.19865833,
+        "longitude": 78.00598056
+    },
+    {
+        "station": "Sanjay Palace, Agra - UPPCB",
+        "location_id": 860,
+        "sensor_id": 12235659,
+        "parameter": "no2",
+        "units": "ppb",
+        "latitude": 27.19865833,
+        "longitude": 78.00598056
+    },
+    {
+        "station": "Sanjay Palace, Agra - UPPCB",
+        "location_id": 860,
+        "sensor_id": 14340873,
+        "parameter": "nox",
+        "units": "ppb",
+        "latitude": 27.19865833,
+        "longitude": 78.00598056
+    },
+    {
+        "station": "Sanjay Palace, Agra - UPPCB",
+        "location_id": 860,
+        "sensor_id": 12235660,
+        "parameter": "o3",
+        "units": "\u00b5g/m\u00b3",
+        "latitude": 27.19865833,
+        "longitude": 78.00598056
+    },
+    {
+        "station": "Sanjay Palace, Agra - UPPCB",
+        "location_id": 860,
+        "sensor_id": 12235661,
+        "parameter": "pm10",
+        "units": "\u00b5g/m\u00b3",
+        "latitude": 27.19865833,
+        "longitude": 78.00598056
+    },
+    {
+        "station": "Sanjay Palace, Agra - UPPCB",
+        "location_id": 860,
+        "sensor_id": 12235662,
+        "parameter": "pm25",
+        "units": "\u00b5g/m\u00b3",
+        "latitude": 27.19865833,
+        "longitude": 78.00598056
+    },
+    {
+        "station": "Sanjay Palace, Agra - UPPCB",
+        "location_id": 860,
+        "sensor_id": 12235664,
+        "parameter": "so2",
+        "units": "ppb",
+        "latitude": 27.19865833,
+        "longitude": 78.00598056
+    }
+]

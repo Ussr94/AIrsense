@@ -1,0 +1,47 @@
+[
+    {
+        "station": "Vikas Sadan, Gurugram - HSPCB",
+        "location_id": 301,
+        "sensor_id": 14341789,
+        "parameter": "nox",
+        "units": "ppb",
+        "latitude": 28.4501238,
+        "longitude": 77.0263051
+    },
+    {
+        "station": "Vikas Sadan, Gurugram - HSPCB",
+        "location_id": 301,
+        "sensor_id": 14258986,
+        "parameter": "o3",
+        "units": "\u00b5g/m\u00b3",
+        "latitude": 28.4501238,
+        "longitude": 77.0263051
+    },
+    {
+        "station": "Vikas Sadan, Gurugram - HSPCB",
+        "location_id": 301,
+        "sensor_id": 14258987,
+        "parameter": "pm10",
+        "units": "\u00b5g/m\u00b3",
+        "latitude": 28.4501238,
+        "longitude": 77.0263051
+    },
+    {
+        "station": "Vikas Sadan, Gurugram - HSPCB",
+        "location_id": 301,
+        "sensor_id": 14258988,
+        "parameter": "pm25",
+        "units": "\u00b5g/m\u00b3",
+        "latitude": 28.4501238,
+        "longitude": 77.0263051
+    },
+    {
+        "station": "Vikas Sadan, Gurugram - HSPCB",
+        "location_id": 301,
+        "sensor_id": 14258990,
+        "parameter": "so2",
+        "units": "ppb",
+        "latitude": 28.4501238,
+        "longitude": 77.0263051
+    }
+]

@@ -287,7 +287,7 @@ def calculate_overall_aqi(sub_indices):
     elif overall_aqi <= 100:
         category = "Satisfactory"
     elif overall_aqi <= 200:
-        category = "Moderate"
+        category = "Moderately polluted"
     elif overall_aqi <= 300:
         category = "Poor"
     elif overall_aqi <= 400:
@@ -352,6 +352,38 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+class TemperatureConversionRequest(BaseModel):
+    value: float = Field(..., allow_inf_nan=False)
+    from_unit: str
+    to_unit: str
+
+
+@app.post("/api/temperature/convert")
+def convert_temperature(request: TemperatureConversionRequest):
+    from_unit = request.from_unit.strip().upper()
+    to_unit = request.to_unit.strip().upper()
+
+    if from_unit not in ["C", "F"] or to_unit not in ["C", "F"]:
+        raise HTTPException(
+            status_code=400,
+            detail="Units must be C or F."
+        )
+
+    if from_unit == to_unit:
+        result = request.value
+    elif from_unit == "C":
+        result = (request.value * 9 / 5) + 32
+    else:
+        result = (request.value - 32) * 5 / 9
+
+    return {
+        "input_value": request.value,
+        "from_unit": from_unit,
+        "converted_value": round(result, 2),
+        "to_unit": to_unit
+    }
 
 
 def influx_settings() -> tuple[str, str, str, str]:
@@ -447,76 +479,449 @@ def openaq_get(path: str, params: dict[str, str]) -> dict:
         raise HTTPException(status_code=502, detail="Could not reach OpenAQ. Check your internet connection and try again.") from exc
 
 
+_nominatim_lock = threading.Lock()
+_nominatim_last_request = 0.0
+
+
+def _location_tokens(value: str) -> set[str]:
+    """Normalize a place query into useful matching tokens."""
+    ignored = {
+        "india", "the", "near", "in", "at", "district", "city", "town",
+        "village", "locality", "neighbourhood", "neighborhood",
+    }
+    return {
+        token for token in re.findall(r"[a-z0-9]+", str(value).lower())
+        if len(token) > 1 and token not in ignored
+    }
+
+
+_INDIA_CONTEXT_TERMS = {
+    "india", "maharashtra", "goa", "karnataka", "gujarat", "delhi",
+    "telangana", "tamil", "nadu", "kerala", "rajasthan", "uttar",
+    "pradesh", "madhya", "west", "bengal", "bihar", "odisha",
+    "punjab", "haryana", "assam", "pune", "mumbai", "thane",
+    "nashik", "nagpur", "satara", "kolhapur",
+}
+
+
+def _rank_location_results(query: str, results: list[dict]) -> list[dict]:
+    """Rank relevant name/context matches and prefer India only when indicated."""
+    query_tokens = _location_tokens(query)
+    query_lower = re.sub(r"\s+", " ", query.lower()).strip()
+    explicit_country = any(
+        country in query_lower
+        for country in (
+            "india", "united states", "usa", "uk", "united kingdom",
+            "canada", "australia", "philippines", "spain", "italy",
+            "france", "germany", "japan", "china", "new zealand",
+            "brazil", "south africa",
+        )
+    )
+    india_context = bool(query_tokens & _INDIA_CONTEXT_TERMS)
+    explicit_india = "india" in query_tokens
+    explicit_non_india = any(
+        country in query_lower
+        for country in (
+            "philippines", "spain", "italy", "france", "germany",
+            "japan", "china", "united states", "usa", "united kingdom",
+            "uk", "canada", "australia", "new zealand", "brazil",
+            "south africa",
+        )
+    )
+
+    def score(item: dict) -> tuple[int, float]:
+        name = str(item.get("name") or "").strip()
+        country = str(item.get("country") or "").strip()
+        context = " ".join(
+            str(item.get(key) or "")
+            for key in ("name", "locality", "district", "admin1", "country", "display_name")
+        )
+        name_tokens = _location_tokens(name)
+        context_tokens = _location_tokens(context)
+
+        points = 0
+        if query_lower == name.lower():
+            points += 120
+        elif query_tokens and query_tokens == name_tokens:
+            points += 100
+        elif query_tokens and query_tokens.issubset(name_tokens):
+            points += 85
+        elif query_tokens and query_tokens.issubset(context_tokens):
+            points += 65
+        else:
+            points += 12 * len(query_tokens & context_tokens)
+
+        if india_context and country.lower() == "india":
+            points += 70
+        if explicit_india and country.lower() != "india":
+            points -= 100
+        if explicit_non_india and country.lower() == "india":
+            points -= 100
+        if explicit_country and country and country.lower() in query_lower:
+            points += 35
+
+        place_type = str(item.get("place_type") or "").lower()
+        if any(
+            word in place_type
+            for word in (
+                "city", "town", "village", "suburb", "neighbourhood",
+                "neighborhood", "locality", "administrative",
+            )
+        ):
+            points += 4
+
+        return points, -float(item.get("distance_km") or 0)
+
+    return sorted(results, key=score, reverse=True)
+
+
+def _photon_results(payload: dict) -> list[dict]:
+    results = []
+    for feature in payload.get("features", []):
+        properties = feature.get("properties") or {}
+        point = (feature.get("geometry") or {}).get("coordinates") or []
+        if len(point) < 2:
+            continue
+        try:
+            longitude, latitude = float(point[0]), float(point[1])
+        except (TypeError, ValueError):
+            continue
+        if not (
+            math.isfinite(latitude)
+            and math.isfinite(longitude)
+            and -90 <= latitude <= 90
+            and -180 <= longitude <= 180
+        ):
+            continue
+
+        place_name = (
+            properties.get("name")
+            or properties.get("locality")
+            or properties.get("street")
+            or properties.get("city")
+        )
+        if not place_name:
+            continue
+
+        results.append({
+            "name": place_name,
+            "locality": properties.get("locality") or properties.get("district"),
+            "admin1": properties.get("state") or properties.get("city") or properties.get("district"),
+            "district": properties.get("district"),
+            "country": properties.get("country"),
+            "country_code": properties.get("countrycode"),
+            "latitude": latitude,
+            "longitude": longitude,
+            "place_type": " ".join(
+                str(value)
+                for value in (properties.get("osm_key"), properties.get("osm_value"))
+                if value
+            ),
+            "display_name": ", ".join(
+                str(value)
+                for value in (
+                    place_name,
+                    properties.get("locality"),
+                    properties.get("district"),
+                    properties.get("state"),
+                    properties.get("country"),
+                )
+                if value
+            ),
+            "source": "OpenStreetMap Photon",
+        })
+    return results
+
+
+def _nominatim_search(query: str) -> list[dict]:
+    """Rate-limited OSM Nominatim fallback for localities Photon misses."""
+    global _nominatim_last_request
+    with _nominatim_lock:
+        wait_seconds = 1.1 - (time.monotonic() - _nominatim_last_request)
+        if wait_seconds > 0:
+            time.sleep(wait_seconds)
+        _nominatim_last_request = time.monotonic()
+
+        endpoint = "https://nominatim.openstreetmap.org/search?" + urlencode({
+            "q": query,
+            "format": "jsonv2",
+            "addressdetails": "1",
+            "namedetails": "1",
+            "limit": "10",
+        })
+        request = Request(
+            endpoint,
+            headers={
+                "Accept": "application/json",
+                # Replace this with a monitored contact email before public deployment.
+                "User-Agent": "AirSenseEnvironmentalDashboard/1.0 (geocoding contact: configure-email)",
+            },
+            method="GET",
+        )
+        with urlopen(request, timeout=12) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+
+    results = []
+    for place in payload if isinstance(payload, list) else []:
+        address = place.get("address") or {}
+        try:
+            latitude = float(place.get("lat"))
+            longitude = float(place.get("lon"))
+        except (TypeError, ValueError):
+            continue
+        if not (
+            math.isfinite(latitude)
+            and math.isfinite(longitude)
+            and -90 <= latitude <= 90
+            and -180 <= longitude <= 180
+        ):
+            continue
+
+        results.append({
+            "name": (
+                place.get("name")
+                or (place.get("namedetails") or {}).get("name")
+                or place.get("display_name", "").split(",")[0]
+            ),
+            "locality": (
+                address.get("suburb")
+                or address.get("neighbourhood")
+                or address.get("neighborhood")
+                or address.get("village")
+                or address.get("town")
+                or address.get("city_district")
+            ),
+            "admin1": address.get("state") or address.get("city") or address.get("county"),
+            "district": address.get("state_district") or address.get("county"),
+            "country": address.get("country"),
+            "country_code": address.get("country_code"),
+            "latitude": latitude,
+            "longitude": longitude,
+            "place_type": " ".join(
+                str(value)
+                for value in (place.get("type"), place.get("class"))
+                if value
+            ),
+            "display_name": place.get("display_name"),
+            "source": "OpenStreetMap Nominatim",
+        })
+    return results
+
+
+def _deduplicate_location_results(results: list[dict]) -> list[dict]:
+    unique = []
+    seen = set()
+    for item in results:
+        key = (
+            str(item.get("name") or "").strip().casefold(),
+            round(float(item["latitude"]), 5),
+            round(float(item["longitude"]), 5),
+        )
+        if key not in seen:
+            seen.add(key)
+            unique.append(item)
+    return unique
+
+
+def _location_result_is_relevant(query: str, item: dict) -> bool:
+    """Reject unrelated fuzzy hits such as Genoa for a query of Goa."""
+    query_tokens = _location_tokens(query)
+    if not query_tokens:
+        return False
+
+    context = " ".join(
+        str(item.get(key) or "")
+        for key in ("name", "locality", "district", "admin1", "country", "display_name")
+    )
+    context_tokens = _location_tokens(context)
+    name_tokens = _location_tokens(str(item.get("name") or ""))
+
+    if query_tokens.issubset(name_tokens) or query_tokens.issubset(context_tokens):
+        return True
+
+    # For multiword input, allow a strong partial match only when most terms
+    # appear in the returned place context.
+    overlap = len(query_tokens & context_tokens)
+    return len(query_tokens) >= 2 and overlap >= max(2, math.ceil(len(query_tokens) * 0.75))
+
+
 @app.get("/api/geocode")
 def geocode_location(name: str = Query(min_length=2, max_length=120)):
-    search_name = name.strip()
-    normalized = re.sub(r"\s+", " ", search_name.lower()).strip()
-    specific_place = any(word in normalized for word in ("station", "university", "college", "hospital", "airport", "sppu", "dapodi", "mall"))
-    photon_query = search_name
-    if "sppu" in normalized:
-        photon_query = "Savitribai Phule Pune University, Pune, Maharashtra, India"
-    elif "pune" in normalized and "railway station" in normalized:
-        photon_query = "Pune Junction railway station, Pune, Maharashtra, India"
-    elif "dapodi" in normalized and "pune" not in normalized:
-        photon_query = "Dapodi, Pune, Maharashtra, India"
+    """Resolve cities, towns, villages, neighbourhoods and landmarks worldwide."""
+    search_name = re.sub(r"\s+", " ", name).strip()
+    if len(search_name) < 2:
+        raise HTTPException(status_code=422, detail="Enter a location to search.")
 
-    photon_params = {"q": photon_query, "limit": "8", "lang": "en"}
-    if "pune" in normalized or "sppu" in normalized or "dapodi" in normalized:
-        photon_params.update({"lat": "18.5204", "lon": "73.8567", "zoom": "12", "location_bias_scale": "0.2"})
-    try:
-        photon_payload = photon_search("https://photon.komoot.io/api/?" + urlencode(photon_params))
-        features = photon_payload.get("features", [])
-        photon_results = []
-        for feature in features:
-            properties = feature.get("properties") or {}
-            point = feature.get("geometry", {}).get("coordinates") or []
-            if len(point) < 2:
-                continue
-            if ("pune" in normalized or "sppu" in normalized or "dapodi" in normalized) and properties.get("countrycode", "").lower() not in {"in", ""}:
-                continue
-            place_name = properties.get("name") or properties.get("street") or properties.get("city")
-            if not place_name:
-                continue
-            photon_results.append({
-                "name": place_name,
-                "admin1": properties.get("city") or properties.get("district") or properties.get("state"),
-                "country": properties.get("country"),
-                "latitude": point[1],
-                "longitude": point[0],
-                "place_type": " ".join(str(value) for value in (properties.get("osm_key"), properties.get("osm_value")) if value),
-            })
-        if photon_results:
-            return {"results": photon_results, "source": "OpenStreetMap Photon"}
-    except (HTTPError, URLError, TimeoutError, OSError, json.JSONDecodeError):
-        pass
+    normalized = search_name.casefold()
+    query_variants = [search_name]
+    if "," not in search_name:
+        # An India-qualified retry helps common Indian locality searches, but
+        # results from another country are not discarded for global queries.
+        query_variants.append(f"{search_name}, India")
+    else:
+        parts = [part.strip() for part in search_name.split(",") if part.strip()]
+        if len(parts) >= 3:
+            query_variants.append(", ".join(parts[:2]))
 
-    # Don't silently turn a missing landmark into a city-center route.
-    if specific_place:
-        return {"results": [], "source": "OpenStreetMap Photon", "message": "That landmark was not found. Try its full name and city, such as “Pune Junction railway station, Pune”."}
+    photon_results: list[dict] = []
+    provider_errors = []
 
-    endpoint = "https://geocoding-api.open-meteo.com/v1/search?" + urlencode(
-        {"name": search_name, "count": "5", "language": "en", "format": "json"}
-    )
+    for variant in query_variants[:2]:
+        params = {"q": variant, "limit": "12", "lang": "en"}
+        try:
+            payload = photon_search(
+                "https://photon.komoot.io/api/?" + urlencode(params)
+            )
+            photon_results.extend(_photon_results(payload))
+        except (HTTPError, URLError, TimeoutError, OSError, json.JSONDecodeError) as exc:
+            provider_errors.append(f"Photon: {type(exc).__name__}")
+
+    photon_results = _deduplicate_location_results(photon_results)
+    ranked_photon = _rank_location_results(search_name, photon_results)
+    relevant_photon = [
+        item for item in ranked_photon
+        if _location_result_is_relevant(search_name, item)
+    ]
+
+    # If Photon returned only weak or unrelated matches, query Nominatim too.
+    # This is particularly important for small towns and neighbourhoods.
+    nominatim_results: list[dict] = []
+    if not relevant_photon or (
+        any(token in _INDIA_CONTEXT_TERMS for token in _location_tokens(search_name))
+        and not any(str(item.get("country") or "").casefold() == "india" for item in relevant_photon)
+    ):
+        nominatim_variants = [search_name]
+        if "," not in search_name:
+            nominatim_variants.append(f"{search_name}, India")
+        else:
+            parts = [part.strip() for part in search_name.split(",") if part.strip()]
+            if len(parts) >= 2:
+                nominatim_variants.append(", ".join(parts[:2]))
+
+        for variant in nominatim_variants[:2]:
+            try:
+                nominatim_results.extend(_nominatim_search(variant))
+            except (HTTPError, URLError, TimeoutError, OSError, json.JSONDecodeError) as exc:
+                provider_errors.append(f"Nominatim: {type(exc).__name__}")
+
+            if nominatim_results:
+                # One useful result set is enough; avoid unnecessary public requests.
+                break
+
+    nominatim_results = _deduplicate_location_results(nominatim_results)
+    ranked_nominatim = _rank_location_results(search_name, nominatim_results)
+    relevant_nominatim = [
+        item for item in ranked_nominatim
+        if _location_result_is_relevant(search_name, item)
+    ]
+
+    combined = _deduplicate_location_results(relevant_photon + relevant_nominatim)
+    ranked = _rank_location_results(search_name, combined)
+
+    # If the query names an Indian state/city or explicitly says India, avoid
+    # returning similarly named places from unrelated countries.
+    india_context = bool(_location_tokens(search_name) & _INDIA_CONTEXT_TERMS)
+    if india_context:
+        indian_results = [
+            item for item in ranked
+            if str(item.get("country") or "").casefold() == "india"
+        ]
+        if indian_results:
+            ranked = indian_results
+
+    if ranked:
+        return {
+            "query": search_name,
+            "source": "OpenStreetMap Photon + Nominatim",
+            "count": len(ranked[:8]),
+            "results": ranked[:8],
+            "provider_errors": provider_errors,
+        }
+
+    # Open-Meteo is a final fallback for city/town-level places. It is not
+    # treated as authoritative for neighbourhoods and is relevance-filtered.
+    endpoint = "https://geocoding-api.open-meteo.com/v1/search?" + urlencode({
+        "name": search_name,
+        "count": "10",
+        "language": "en",
+        "format": "json",
+    })
     request = Request(endpoint, headers={"Accept": "application/json"}, method="GET")
     try:
         with urlopen(request, timeout=10) as response:
             payload = json.loads(response.read().decode("utf-8"))
     except (HTTPError, URLError, TimeoutError, OSError, json.JSONDecodeError) as exc:
-        raise HTTPException(status_code=502, detail="Could not look up that place. Check your internet connection and try again.") from exc
+        provider_errors.append(f"Open-Meteo: {type(exc).__name__}")
+        raise HTTPException(
+            status_code=502,
+            detail="Location providers are temporarily unavailable. Please try again.",
+        ) from exc
 
-    places = payload.get("results", [])
-    return {
-        "source": "Open-Meteo",
-        "results": [
-            {
-                "name": place.get("name"),
-                "admin1": place.get("admin1"),
-                "country": place.get("country"),
-                "latitude": place.get("latitude"),
-                "longitude": place.get("longitude"),
-            }
-            for place in places
+    fallback_results = []
+    for place in payload.get("results") or []:
+        try:
+            latitude = float(place.get("latitude"))
+            longitude = float(place.get("longitude"))
+        except (TypeError, ValueError):
+            continue
+        if not (
+            math.isfinite(latitude)
+            and math.isfinite(longitude)
+            and -90 <= latitude <= 90
+            and -180 <= longitude <= 180
+        ):
+            continue
+
+        fallback_results.append({
+            "name": place.get("name"),
+            "locality": place.get("name"),
+            "admin1": place.get("admin1"),
+            "district": place.get("admin2"),
+            "country": place.get("country"),
+            "country_code": place.get("country_code"),
+            "latitude": latitude,
+            "longitude": longitude,
+            "place_type": place.get("feature_code"),
+            "display_name": ", ".join(
+                str(value)
+                for value in (place.get("name"), place.get("admin1"), place.get("country"))
+                if value
+            ),
+            "source": "Open-Meteo",
+        })
+
+    fallback_results = _deduplicate_location_results(fallback_results)
+    ranked_fallback = [
+        item for item in _rank_location_results(search_name, fallback_results)
+        if _location_result_is_relevant(search_name, item)
+    ]
+    if india_context:
+        indian_fallback = [
+            item for item in ranked_fallback
+            if str(item.get("country") or "").casefold() == "india"
         ]
+        if indian_fallback:
+            ranked_fallback = indian_fallback
+
+    if not ranked_fallback:
+        return {
+            "query": search_name,
+            "source": "multiple_geocoders",
+            "count": 0,
+            "results": [],
+            "provider_errors": provider_errors,
+            "message": (
+                "No reliable location match was found. Add the district, "
+                "state or country, or try a nearby well-known landmark."
+            ),
+        }
+
+    return {
+        "query": search_name,
+        "source": "Open-Meteo",
+        "count": len(ranked_fallback[:8]),
+        "results": ranked_fallback[:8],
+        "provider_errors": provider_errors,
     }
 
 
@@ -527,19 +932,121 @@ def get_driving_routes(
     to_latitude: float = Query(ge=-90, le=90),
     to_longitude: float = Query(ge=-180, le=180),
 ):
-    coordinates = f"{from_longitude},{from_latitude};{to_longitude},{to_latitude}"
-    endpoint = f"https://router.project-osrm.org/route/v1/driving/{coordinates}?{urlencode({'alternatives': '2', 'overview': 'full', 'geometries': 'geojson'})}"
-    request = Request(endpoint, headers={"Accept": "application/json", "User-Agent": "AirSenseEnvironmentalDashboard/1.0"}, method="GET")
+    """
+    Return available alternative driving routes from OSRM.
+    Requests up to two alternatives; never invents route geometry.
+    """
+
+    coordinates = (
+        f"{from_longitude},{from_latitude};"
+        f"{to_longitude},{to_latitude}"
+    )
+
+    params = {
+        "alternatives": "2",
+        "overview": "full",
+        "geometries": "geojson",
+        "steps": "false",
+    }
+
+    endpoint = (
+        f"https://router.project-osrm.org/route/v1/driving/"
+        f"{coordinates}?{urlencode(params)}"
+    )
+
+    request = Request(
+        endpoint,
+        headers={
+            "Accept": "application/json",
+            "User-Agent": "AirSenseEnvironmentalDashboard/1.0",
+        },
+        method="GET",
+    )
+
     try:
-        with urlopen(request, timeout=25) as response:
+        with urlopen(request, timeout=30) as response:
             payload = json.loads(response.read().decode("utf-8"))
+
     except HTTPError as exc:
-        raise HTTPException(status_code=502, detail="The route service could not find a route. Try nearby landmarks or a full city name.") from exc
+        raise HTTPException(
+            status_code=502,
+            detail="The routing service rejected the request. Try different locations.",
+        ) from exc
+
     except (URLError, TimeoutError, OSError, json.JSONDecodeError) as exc:
-        raise HTTPException(status_code=502, detail="Could not reach the route service. Check your internet connection and try again.") from exc
-    if payload.get("code") != "Ok" or not payload.get("routes"):
-        raise HTTPException(status_code=404, detail="No driving route was found between those places.")
-    return {"routes": payload["routes"], "waypoints": payload.get("waypoints", [])}
+        raise HTTPException(
+            status_code=502,
+            detail="Could not connect to the routing service.",
+        ) from exc
+
+    if payload.get("code") != "Ok":
+        raise HTTPException(
+            status_code=404,
+            detail="No driving route was found between these locations.",
+        )
+
+    valid_routes = []
+    seen_routes = set()
+
+    for route in payload.get("routes", []):
+        geometry = route.get("geometry") or {}
+        coordinates_list = geometry.get("coordinates") or []
+
+        if len(coordinates_list) < 2:
+            continue
+
+        if not all(
+            isinstance(point, (list, tuple))
+            and len(point) >= 2
+            and all(
+                isinstance(value, (int, float))
+                and math.isfinite(value)
+                for value in point[:2]
+            )
+            for point in coordinates_list
+        ):
+            continue
+
+        signature = (
+            round(float(route.get("distance", 0)), 1),
+            round(float(route.get("duration", 0)), 1),
+            len(coordinates_list),
+        )
+
+        if signature in seen_routes:
+            continue
+
+        seen_routes.add(signature)
+
+        valid_routes.append({
+            "id": len(valid_routes),
+            "distance": float(route["distance"]),
+            "duration": float(route["duration"]),
+            "geometry": geometry,
+            "legs": route.get("legs", []),
+            "weight": route.get("weight"),
+            "weight_name": route.get("weight_name"),
+        })
+
+    if not valid_routes:
+        raise HTTPException(
+            status_code=404,
+            detail="The routing service returned no valid route geometry.",
+        )
+
+    return {
+        "source": "OSRM",
+        "requested_alternatives": 2,
+        "available_routes": len(valid_routes),
+        "has_alternative": len(valid_routes) >= 2,
+        "routes": valid_routes,
+        "waypoints": payload.get("waypoints", []),
+        "message": (
+            None
+            if len(valid_routes) >= 2
+            else "Only one valid route was returned by OSRM for this journey."
+        ),
+    }
 
 
 @app.get("/api/weather")
@@ -605,22 +1112,38 @@ def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     return 2 * radius_km * math.asin(math.sqrt(term))
 
 
+
 def parse_influx_csv(content: str) -> list[dict[str, str]]:
     rows = csv.reader(StringIO(content))
     header: list[str] | None = None
     readings: list[dict[str, str]] = []
+
+    metadata_columns = {"result", "table", "_start", "_stop"}
+
     for row in rows:
-        if not row or (row[0].startswith("#")):
+        if not row or row[0].startswith("#"):
             continue
+
         if header is None:
-            header = row
+            header = [column.strip() for column in row]
             continue
+
         if row == header:
             continue
+
         if len(row) < len(header):
             row.extend([""] * (len(header) - len(row)))
-        readings.append(dict(zip(header, row)))
+
+        reading = {
+            key: value
+            for key, value in zip(header, row)
+            if key and key not in metadata_columns
+        }
+
+        readings.append(reading)
+
     return readings
+
 
   
 class IDWRequest(BaseModel):
@@ -638,28 +1161,35 @@ class GRUForecastRequest(BaseModel):
         max_length=24
     )
 
-
 @app.post("/api/spatial/idw")
 def predict_spatial_pm25(request: IDWRequest):
-    """Estimate PM2.5 at coordinates using historical IDW data."""
+    """Estimate PM2.5 using recent readings from Pune monitoring stations."""
 
     import pandas as pd
 
     data_path = (
         Path(__file__).resolve().parent
         / "Data"
-        / "idw_training_data.csv"
+        / "pune_pm25_historical.csv"
     )
 
-    if not data_path.exists():
+    if not data_path.is_file():
         raise HTTPException(
             status_code=503,
-            detail="IDW station dataset is unavailable."
+            detail="Pune PM2.5 historical dataset is unavailable."
         )
 
-    df = pd.read_csv(data_path)
+    try:
+        df = pd.read_csv(data_path)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Unable to read IDW dataset: {str(exc)}"
+        )
 
-    required_columns = ["latitude", "longitude", "pm25"]
+    required_columns = [
+        "station", "latitude", "longitude", "timestamp", "pm25"
+    ]
 
     if not all(column in df.columns for column in required_columns):
         raise HTTPException(
@@ -667,12 +1197,59 @@ def predict_spatial_pm25(request: IDWRequest):
             detail="IDW dataset is missing required columns."
         )
 
-    df = df.dropna(subset=required_columns)
+    # Convert readings into valid numeric values.
+    for column in ["latitude", "longitude", "pm25"]:
+        df[column] = pd.to_numeric(df[column], errors="coerce")
+
+    df["timestamp"] = pd.to_datetime(
+        df["timestamp"], utc=True, errors="coerce"
+    )
+
+    df = df.dropna(
+        subset=["station", "latitude", "longitude", "timestamp", "pm25"]
+    )
+
+    df = df[
+        (df["pm25"] >= 0)
+        & df["latitude"].between(-90, 90)
+        & df["longitude"].between(-180, 180)
+    ]
 
     if df.empty:
         raise HTTPException(
             status_code=503,
-            detail="No valid IDW station readings are available."
+            detail="No valid Pune monitoring station readings found."
+        )
+
+    # Accept only observations from the previous six hours.
+    now = pd.Timestamp.now(tz="UTC")
+    cutoff = now - pd.Timedelta(hours=6)
+
+    df = df[
+        (df["timestamp"] >= cutoff)
+        & (df["timestamp"] <= now)
+    ]
+
+    if df.empty:
+        raise HTTPException(
+            status_code=503,
+            detail="No fresh PM2.5 readings available within the last six hours."
+        )
+
+    # Use only the newest reading from each monitoring station.
+    df = (
+        df.sort_values("timestamp")
+        .groupby("station", as_index=False)
+        .tail(1)
+        .reset_index(drop=True)
+    )
+
+    station_count = df["station"].nunique()
+
+    if station_count < 3:
+        raise HTTPException(
+            status_code=503,
+            detail=f"IDW requires at least 3 fresh stations. Found: {station_count}."
         )
 
     estimated_pm25 = idw_interpolation(
@@ -688,17 +1265,49 @@ def predict_spatial_pm25(request: IDWRequest):
             detail="IDW calculation returned an invalid result."
         )
 
+    latest_timestamp = df["timestamp"].max()
+    data_age_hours = (
+        now - latest_timestamp
+    ).total_seconds() / 3600
+
+    stations_used = [
+        {
+            "station": str(row["station"]),
+            "latitude": float(row["latitude"]),
+            "longitude": float(row["longitude"]),
+            "pm25": round(float(row["pm25"]), 2),
+            "observed_at": row["timestamp"].isoformat(),
+            "age_hours": round(
+                (now - row["timestamp"]).total_seconds() / 3600, 2
+            ),
+        }
+        for _, row in df.sort_values("station").iterrows()
+    ]
+
     return {
-        "source": "local_idw_historical_demo",
+        "source": "pune_pm25_historical_csv",
         "latitude": request.latitude,
         "longitude": request.longitude,
-        "estimated_pm25": round(estimated_pm25, 2),
+        "estimated_pm25": round(float(estimated_pm25), 2),
         "units": "µg/m³",
-        "station_count": len(df),
-        "data_timestamp": "2026-11-23",
+        "station_count": int(station_count),
+        "readings_used": int(len(df)),
+        "data_timestamp": latest_timestamp.isoformat(),
+        "data_age_hours": round(data_age_hours, 2),
+        "freshness_window_hours": 6,
+        "stations_used": stations_used,
         "is_live": False,
-        "note": "Historical prototype estimate; not a live measurement."
+        "note": (
+            "IDW estimate based on the latest reading from each fresh "
+            "Pune monitoring station. The estimate is not a direct "
+            "measurement or official AQI."
+        )
     }
+
+
+
+
+        
 _GRU_ASSETS = None
 
 
@@ -1112,6 +1721,10 @@ def get_readings(
     )
 
     readings = parse_influx_csv(run_flux_query(flux))
+    readings.sort(
+    key=lambda reading: reading.get("_time", ""),
+    reverse=True
+)
     return {
         "source": "influxdb",
         "bucket": bucket,
@@ -1351,95 +1964,232 @@ def get_area_air_quality(
 
 @app.post("/api/openaq/route-readings")
 def get_route_air_quality(request: RouteAirRequest):
-    """Sample nearby monitoring stations along candidate routes for a cautious comparison."""
+    """Estimate route exposure using the nearest fresh PM2.5 station per sample."""
     station_cache: dict[int, dict] = {}
     samples = []
+    now_utc = datetime.now(timezone.utc)
+    freshness_limit_hours = 6
+    max_candidates_per_sample = 5
+
+    def load_station(station: dict) -> dict:
+        station_id = int(station["id"])
+        if station_id in station_cache:
+            return station_cache[station_id]
+
+        sensors = station.get("sensors") or []
+        if not sensors:
+            sensor_response = openaq_get(
+                f"locations/{station_id}/sensors",
+                {"limit": "100", "page": "1"},
+            )
+            sensors = sensor_response.get("results", [])
+
+        sensor_by_id = {sensor.get("id"): sensor for sensor in sensors}
+        latest_response = openaq_get(
+            f"locations/{station_id}/latest",
+            {"limit": "100", "page": "1"},
+        )
+
+        station_label = (
+            station.get("name")
+            or station.get("locality")
+            or f"OpenAQ station {station_id}"
+        )
+        coordinates = station.get("coordinates") or {}
+        pm25 = None
+        pm25_units = None
+        pm25_observed_at = None
+        readings = []
+
+        for item in latest_response.get("results", []):
+            sensor = sensor_by_id.get(item.get("sensorsId"), {})
+            parameter = sensor.get("parameter") or {}
+            field = str(parameter.get("name") or "").lower().strip()
+            if not field or not re.fullmatch(r"[a-z0-9_.-]+", field):
+                continue
+
+            try:
+                numeric_value = float(item.get("value"))
+            except (TypeError, ValueError):
+                continue
+            if not math.isfinite(numeric_value) or numeric_value < 0:
+                continue
+
+            utc_time = (item.get("datetime") or {}).get("utc")
+            observed_at = None
+            if utc_time:
+                try:
+                    observed_at = datetime.fromisoformat(
+                        utc_time.replace("Z", "+00:00")
+                    )
+                    if observed_at.tzinfo is None:
+                        observed_at = observed_at.replace(tzinfo=timezone.utc)
+                    observed_at = observed_at.astimezone(timezone.utc)
+                except ValueError:
+                    observed_at = None
+
+            readings.append({
+                "parameter": field,
+                "value": numeric_value,
+                "units": parameter.get("units"),
+                "datetime": utc_time,
+            })
+
+            if observed_at is not None:
+                write_influx_point(
+                    "air_quality", field, numeric_value, station_label, observed_at
+                )
+
+            if field in {"pm25", "pm2.5"} and observed_at is not None:
+                # Keep the newest PM2.5 observation if an API response contains duplicates.
+                if pm25_observed_at is None or observed_at > pm25_observed_at:
+                    pm25 = numeric_value
+                    pm25_units = parameter.get("units")
+                    pm25_observed_at = observed_at
+
+        age_hours = None
+        fresh = False
+        if pm25_observed_at is not None:
+            age_hours = (now_utc - pm25_observed_at).total_seconds() / 3600
+            fresh = 0 <= age_hours <= freshness_limit_hours
+
+        station_cache[station_id] = {
+            "station": station_label,
+            "latitude": coordinates.get("latitude"),
+            "longitude": coordinates.get("longitude"),
+            "pm25": pm25 if fresh else None,
+            "units": pm25_units,
+            "observed_at": (
+                pm25_observed_at.isoformat()
+                if pm25_observed_at is not None else None
+            ),
+            "age_hours": round(age_hours, 2) if age_hours is not None else None,
+            "fresh": fresh,
+            "readings": readings,
+        }
+        return station_cache[station_id]
+
     for sample in request.samples:
         locations_response = openaq_get(
             "locations",
-            {"coordinates": f"{sample.latitude:.4f},{sample.longitude:.4f}", "radius": "5000", "limit": "30", "page": "1"},
+            {
+                "coordinates": f"{sample.latitude:.4f},{sample.longitude:.4f}",
+                "radius": "5000",
+                "limit": "30",
+                "page": "1",
+            },
         )
+
         candidates = []
         for station in locations_response.get("results", []):
             coordinates = station.get("coordinates") or {}
-            station_lat = coordinates.get("latitude")
-            station_lon = coordinates.get("longitude")
-            if station_lat is not None and station_lon is not None:
-                candidates.append((haversine_km(sample.latitude, sample.longitude, station_lat, station_lon), station))
-        if not candidates:
-            samples.append({"route_index": sample.route_index, "station": None, "distance_km": None, "pm25": None, "units": None})
+            try:
+                station_lat = float(coordinates.get("latitude"))
+                station_lon = float(coordinates.get("longitude"))
+            except (TypeError, ValueError):
+                continue
+            distance = haversine_km(
+                sample.latitude, sample.longitude, station_lat, station_lon
+            )
+            candidates.append((distance, station))
+
+        candidates.sort(key=lambda item: item[0])
+        candidates = candidates[:max_candidates_per_sample]
+
+        selected = None
+        nearest_stale = None
+        candidates_checked = 0
+
+        for distance, station in candidates:
+            station_data = load_station(station)
+            candidates_checked += 1
+            match = {
+                **station_data,
+                "distance_km": round(distance, 2),
+                "candidates_checked": candidates_checked,
+            }
+            if station_data["fresh"]:
+                selected = match
+                break
+            if nearest_stale is None:
+                nearest_stale = match
+
+        selected = selected or nearest_stale
+        if selected is None:
+            samples.append({
+                "route_index": sample.route_index,
+                "station": None,
+                "latitude": None,
+                "longitude": None,
+                "distance_km": None,
+                "pm25": None,
+                "units": "µg/m³",
+                "observed_at": None,
+                "age_hours": None,
+                "fresh": False,
+                "candidates_checked": 0,
+                "status": "no_station_within_5km",
+            })
             continue
 
-        station_distance, station = min(candidates, key=lambda item: item[0])
-        station_id = int(station["id"])
-        if station_id not in station_cache:
-            sensors = station.get("sensors") or []
-            if not sensors:
-                sensor_response = openaq_get(f"locations/{station_id}/sensors", {"limit": "100", "page": "1"})
-                sensors = sensor_response.get("results", [])
-            sensor_by_id = {sensor.get("id"): sensor for sensor in sensors}
-            latest_response = openaq_get(f"locations/{station_id}/latest", {"limit": "100", "page": "1"})
-            station_label = station.get("name") or station.get("locality") or f"OpenAQ station {station_id}"
-            pm25 = None
-            pm25_units = None
-            readings = []
-            for item in latest_response.get("results", []):
-                sensor = sensor_by_id.get(item.get("sensorsId"), {})
-                parameter = sensor.get("parameter") or {}
-                field = str(parameter.get("name") or "").lower()
-                value = item.get("value")
-                if not field or value is None:
-                    continue
-                try:
-                    numeric_value = float(value)
-                except (TypeError, ValueError):
-                    continue
-                if not math.isfinite(numeric_value) or not re.fullmatch(r"[a-z0-9_-]+", field):
-                    continue
-                utc_time = (item.get("datetime") or {}).get("utc")
-                observed_at = None
-                if utc_time:
-                    try:
-                        observed_at = datetime.fromisoformat(utc_time.replace("Z", "+00:00"))
-                    except ValueError:
-                        pass
-                write_influx_point("air_quality", field, numeric_value, station_label, observed_at)
-                readings.append({"parameter": field, "value": numeric_value, "units": parameter.get("units")})
-                if field == "pm25":
-                    pm25 = numeric_value
-                    pm25_units = parameter.get("units")
-            station_coordinates = station.get("coordinates") or {}
-            station_cache[station_id] = {
-                "station": station_label,
-                "latitude": station_coordinates.get("latitude"),
-                "longitude": station_coordinates.get("longitude"),
-                "pm25": pm25,
-                "units": pm25_units,
-                "readings": readings,
-            }
-
-        saved_station = station_cache[station_id]
         samples.append({
             "route_index": sample.route_index,
-            "station": saved_station["station"],
-            "latitude": saved_station["latitude"],
-            "longitude": saved_station["longitude"],
-            "distance_km": round(station_distance, 2),
-            "pm25": saved_station["pm25"],
-            "units": saved_station["units"],
+            "station": selected["station"],
+            "latitude": selected["latitude"],
+            "longitude": selected["longitude"],
+            "distance_km": selected["distance_km"],
+            "pm25": selected["pm25"],
+            "units": selected["units"] or "µg/m³",
+            "observed_at": selected["observed_at"],
+            "age_hours": selected["age_hours"],
+            "fresh": selected["fresh"],
+            "candidates_checked": selected["candidates_checked"],
+            "status": "fresh_reading" if selected["fresh"] else (
+                "no_fresh_reading_within_5km"
+            ),
         })
 
     summaries = []
-    for route_index in sorted({sample.route_index for sample in request.samples}):
-        route_samples = [sample for sample in samples if sample["route_index"] == route_index]
-        values = [sample["pm25"] for sample in route_samples if sample["pm25"] is not None]
+    route_indices = sorted({sample.route_index for sample in request.samples})
+    for route_index in route_indices:
+        route_samples = [
+            item for item in samples if item["route_index"] == route_index
+        ]
+        values = [
+            item["pm25"] for item in route_samples
+            if item["pm25"] is not None and item["fresh"]
+        ]
+        measured_count = len(values)
+        sample_count = len(route_samples)
+        coverage_pct = (
+            round(measured_count / sample_count * 100, 1)
+            if sample_count else 0
+        )
         summaries.append({
             "route_index": route_index,
-            "sample_count": len(route_samples),
-            "measured_count": len(values),
-            "mean_pm25": round(sum(values) / len(values), 2) if values else None,
+            "sample_count": sample_count,
+            "measured_count": measured_count,
+            "unmeasured_count": sample_count - measured_count,
+            "coverage_pct": coverage_pct,
+            "mean_pm25": round(sum(values) / measured_count, 2)
+            if measured_count else None,
+            "max_pm25": round(max(values), 2) if measured_count else None,
+            "units": "µg/m³",
+            "freshness_limit_hours": freshness_limit_hours,
+            "interpretation": (
+                "Mean of fresh nearby-station PM2.5 readings at route sample "
+                "points. This is a comparative exposure proxy, not a continuous "
+                "measurement along the road."
+            ),
         })
-    return {"source": "OpenAQ", "samples": samples, "routes": summaries}
+
+    return {
+        "source": "OpenAQ nearby monitoring stations",
+        "freshness_limit_hours": freshness_limit_hours,
+        "candidate_stations_checked_per_sample": max_candidates_per_sample,
+        "samples": samples,
+        "routes": summaries,
+    }
 
 
 @app.get("/api/openaq/locations")
@@ -1576,9 +2326,6 @@ def get_openaq_historical(
 @app.get("/api/openaq/working-sensors")
 def get_working_sensors():
     """Return the collected list of working OpenAQ sensors."""
-    import json
-    from pathlib import Path
-
     sensor_file = Path(__file__).resolve().parent / "working_sensors.json"
 
     if not sensor_file.exists():
@@ -1587,13 +2334,19 @@ def get_working_sensors():
             detail="working_sensors.json not found"
         )
 
-    with open(sensor_file, "r", encoding="utf-8") as file:
-        sensors = json.load(file)
+    try:
+        with open(sensor_file, "r", encoding="utf-8") as file:
+            sensors = json.load(file)
+    except (OSError, json.JSONDecodeError) as exc:
+        raise HTTPException(
+            status_code=500,
+            detail="Could not read working_sensors.json."
+        ) from exc
 
     return {
-        "count": len(sensors),
+        "count": len(sensors) if isinstance(sensors, list) else 0,
         "sensors": sensors
-    }    
+    }
 
 @app.post("/api/openaq/collect-working-sensors")
 def collect_working_sensors(

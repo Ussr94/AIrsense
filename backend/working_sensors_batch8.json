@@ -1,0 +1,56 @@
+[
+    {
+        "station": "Zoo Park, Hyderabad - TSPCB",
+        "location_id": 407,
+        "sensor_id": 12235580,
+        "parameter": "no2",
+        "units": "ppb",
+        "latitude": 17.349694,
+        "longitude": 78.451437
+    },
+    {
+        "station": "Zoo Park, Hyderabad - TSPCB",
+        "location_id": 407,
+        "sensor_id": 14340861,
+        "parameter": "nox",
+        "units": "ppb",
+        "latitude": 17.349694,
+        "longitude": 78.451437
+    },
+    {
+        "station": "Zoo Park, Hyderabad - TSPCB",
+        "location_id": 407,
+        "sensor_id": 12235581,
+        "parameter": "o3",
+        "units": "\u00b5g/m\u00b3",
+        "latitude": 17.349694,
+        "longitude": 78.451437
+    },
+    {
+        "station": "Zoo Park, Hyderabad - TSPCB",
+        "location_id": 407,
+        "sensor_id": 12235582,
+        "parameter": "pm10",
+        "units": "\u00b5g/m\u00b3",
+        "latitude": 17.349694,
+        "longitude": 78.451437
+    },
+    {
+        "station": "Zoo Park, Hyderabad - TSPCB",
+        "location_id": 407,
+        "sensor_id": 12235583,
+        "parameter": "pm25",
+        "units": "\u00b5g/m\u00b3",
+        "latitude": 17.349694,
+        "longitude": 78.451437
+    },
+    {
+        "station": "Zoo Park, Hyderabad - TSPCB",
+        "location_id": 407,
+        "sensor_id": 12235585,
+        "parameter": "so2",
+        "units": "ppb",
+        "latitude": 17.349694,
+        "longitude": 78.451437
+    }
+]

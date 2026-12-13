@@ -1,0 +1,377 @@
+{
+  "source": "OpenAQ",
+  "radius_m": 25000,
+  "stations": [
+    {
+      "station": "Revenue Colony-Shivajinagar, Pune - IITM",
+      "latitude": 18.530085,
+      "longitude": 73.849598,
+      "distance_km": 1.31,
+      "readings": [
+        {
+          "parameter": "no",
+          "units": "ppb",
+          "value": 6.83,
+          "datetime": "2026-11-23T07:15:00Z"
+        },
+        {
+          "parameter": "pm25",
+          "units": "µg/m³",
+          "value": 88.86,
+          "datetime": "2026-11-23T07:15:00Z"
+        },
+        {
+          "parameter": "co",
+          "units": "ppb",
+          "value": 0,
+          "datetime": "2026-11-23T07:15:00Z"
+        },
+        {
+          "parameter": "relativehumidity",
+          "units": "%",
+          "value": 14.63,
+          "datetime": "2026-08-21T04:15:00Z"
+        },
+        {
+          "parameter": "no2",
+          "units": "ppb",
+          "value": 59.05,
+          "datetime": "2026-11-23T07:15:00Z"
+        },
+        {
+          "parameter": "o3",
+          "units": "µg/m³",
+          "value": 45,
+          "datetime": "2026-11-23T07:15:00Z"
+        },
+        {
+          "parameter": "temperature",
+          "units": "c",
+          "value": 26.49,
+          "datetime": "2026-08-21T04:15:00Z"
+        },
+        {
+          "parameter": "so2",
+          "units": "ppb",
+          "value": 10.52,
+          "datetime": "2026-11-23T07:15:00Z"
+        },
+        {
+          "parameter": "pm10",
+          "units": "µg/m³",
+          "value": 282,
+          "datetime": "2026-11-23T07:15:00Z"
+        },
+        {
+          "parameter": "wind_speed",
+          "units": "m/s",
+          "value": 0.32,
+          "datetime": "2026-08-21T04:15:00Z"
+        },
+        {
+          "parameter": "wind_direction",
+          "units": "deg",
+          "value": 318.68,
+          "datetime": "2026-08-21T04:15:00Z"
+        },
+        {
+          "parameter": "nox",
+          "units": "ppb",
+          "value": 0.03696,
+          "datetime": "2026-11-23T07:15:00Z"
+        },
+        {
+          "parameter": "no2",
+          "units": "µg/m³",
+          "value": 14.64,
+          "datetime": "2022-07-07T07:15:00Z"
+        },
+        {
+          "parameter": "o3",
+          "units": "µg/m³",
+          "value": 11,
+          "datetime": "2022-07-07T07:15:00Z"
+        },
+        {
+          "parameter": "pm10",
+          "units": "µg/m³",
+          "value": 43.71,
+          "datetime": "2022-07-07T07:15:00Z"
+        },
+        {
+          "parameter": "so2",
+          "units": "µg/m³",
+          "value": 1.48,
+          "datetime": "2022-07-07T07:15:00Z"
+        },
+        {
+          "parameter": "pm25",
+          "units": "µg/m³",
+          "value": 33.3,
+          "datetime": "2022-07-07T07:15:00Z"
+        },
+        {
+          "parameter": "co",
+          "units": "µg/m³",
+          "value": 2660,
+          "datetime": "2022-07-07T07:15:00Z"
+        }
+      ]
+    },
+    {
+      "station": "MIT-Kothrud, Pune - IITM",
+      "latitude": 18.517754,
+      "longitude": 73.8214883,
+      "distance_km": 3.72,
+      "readings": [
+        {
+          "parameter": "pm25",
+          "units": "µg/m³",
+          "value": 17.5,
+          "datetime": "2022-07-11T05:15:00Z"
+        },
+        {
+          "parameter": "o3",
+          "units": "µg/m³",
+          "value": 214.2,
+          "datetime": "2022-07-11T05:15:00Z"
+        },
+        {
+          "parameter": "pm10",
+          "units": "µg/m³",
+          "value": 28.4,
+          "datetime": "2022-07-11T05:15:00Z"
+        },
+        {
+          "parameter": "no2",
+          "units": "µg/m³",
+          "value": 11.64,
+          "datetime": "2022-07-11T05:15:00Z"
+        },
+        {
+          "parameter": "co",
+          "units": "µg/m³",
+          "value": 960,
+          "datetime": "2022-07-11T05:15:00Z"
+        }
+      ]
+    },
+    {
+      "station": "Savitribai Phule Pune University, Pune - MPCB",
+      "latitude": 18.547056,
+      "longitude": 73.826908,
+      "distance_km": 4.32,
+      "readings": [
+        {
+          "parameter": "no",
+          "units": "ppb",
+          "value": 5.45,
+          "datetime": "2026-11-23T07:00:00Z"
+        },
+        {
+          "parameter": "pm25",
+          "units": "µg/m³",
+          "value": 65.39,
+          "datetime": "2026-11-23T07:00:00Z"
+        },
+        {
+          "parameter": "no2",
+          "units": "ppb",
+          "value": 30.41,
+          "datetime": "2026-11-23T07:00:00Z"
+        },
+        {
+          "parameter": "pm10",
+          "units": "µg/m³",
+          "value": 140.89,
+          "datetime": "2026-11-23T07:00:00Z"
+        },
+        {
+          "parameter": "o3",
+          "units": "µg/m³",
+          "value": 106.99,
+          "datetime": "2026-11-23T07:00:00Z"
+        },
+        {
+          "parameter": "so2",
+          "units": "ppb",
+          "value": 3.54,
+          "datetime": "2026-11-23T07:00:00Z"
+        },
+        {
+          "parameter": "co",
+          "units": "ppb",
+          "value": 0.58,
+          "datetime": "2026-11-23T07:00:00Z"
+        },
+        {
+          "parameter": "relativehumidity",
+          "units": "%",
+          "value": 50.52,
+          "datetime": "2026-11-23T07:00:00Z"
+        },
+        {
+          "parameter": "temperature",
+          "units": "c",
+          "value": 29.2,
+          "datetime": "2026-11-23T07:00:00Z"
+        },
+        {
+          "parameter": "wind_direction",
+          "units": "deg",
+          "value": 186.35,
+          "datetime": "2026-11-23T07:00:00Z"
+        },
+        {
+          "parameter": "wind_speed",
+          "units": "m/s",
+          "value": 0.13,
+          "datetime": "2026-11-23T07:00:00Z"
+        },
+        {
+          "parameter": "nox",
+          "units": "ppb",
+          "value": 0.02085,
+          "datetime": "2026-11-23T07:00:00Z"
+        }
+      ]
+    },
+    {
+      "station": "Karve Road Pune, Pune - MPCB",
+      "latitude": 18.5011743,
+      "longitude": 73.8165527,
+      "distance_km": 4.74,
+      "readings": [
+        {
+          "parameter": "relativehumidity",
+          "units": "%",
+          "value": 0,
+          "datetime": "2025-05-23T15:30:00Z"
+        },
+        {
+          "parameter": "no",
+          "units": "ppb",
+          "value": 5.56,
+          "datetime": "2025-05-23T15:30:00Z"
+        },
+        {
+          "parameter": "no2",
+          "units": "ppb",
+          "value": 8.33,
+          "datetime": "2025-05-23T15:30:00Z"
+        },
+        {
+          "parameter": "pm25",
+          "units": "µg/m³",
+          "value": 100,
+          "datetime": "2025-05-23T15:30:00Z"
+        },
+        {
+          "parameter": "co",
+          "units": "ppb",
+          "value": 2,
+          "datetime": "2025-05-23T15:30:00Z"
+        },
+        {
+          "parameter": "pm10",
+          "units": "µg/m³",
+          "value": 78.39,
+          "datetime": "2025-03-13T04:45:00Z"
+        },
+        {
+          "parameter": "o3",
+          "units": "µg/m³",
+          "value": 80,
+          "datetime": "2025-05-23T15:30:00Z"
+        },
+        {
+          "parameter": "temperature",
+          "units": "c",
+          "value": 0,
+          "datetime": "2025-05-23T15:30:00Z"
+        },
+        {
+          "parameter": "so2",
+          "units": "ppb",
+          "value": 33.33,
+          "datetime": "2025-05-23T15:30:00Z"
+        },
+        {
+          "parameter": "pm25",
+          "units": "µg/m³",
+          "value": 1060,
+          "datetime": "2022-10-10T11:15:00Z"
+        },
+        {
+          "parameter": "so2",
+          "units": "µg/m³",
+          "value": 300,
+          "datetime": "2022-10-10T11:15:00Z"
+        },
+        {
+          "parameter": "no2",
+          "units": "µg/m³",
+          "value": 500,
+          "datetime": "2022-10-10T11:15:00Z"
+        },
+        {
+          "parameter": "o3",
+          "units": "µg/m³",
+          "value": 760,
+          "datetime": "2022-10-10T11:15:00Z"
+        },
+        {
+          "parameter": "pm10",
+          "units": "µg/m³",
+          "value": 1700,
+          "datetime": "2022-10-10T11:15:00Z"
+        },
+        {
+          "parameter": "co",
+          "units": "µg/m³",
+          "value": 150,
+          "datetime": "2022-10-10T11:15:00Z"
+        }
+      ]
+    },
+    {
+      "station": "AAQMS Karve Road Pune",
+      "latitude": 18.497484,
+      "longitude": 73.81349,
+      "distance_km": 5.22,
+      "readings": [
+        {
+          "parameter": "pm25",
+          "units": "µg/m³",
+          "value": 66,
+          "datetime": "2018-02-22T03:00:00Z"
+        },
+        {
+          "parameter": "pm10",
+          "units": "µg/m³",
+          "value": 165,
+          "datetime": "2018-02-22T03:00:00Z"
+        },
+        {
+          "parameter": "so2",
+          "units": "µg/m³",
+          "value": 22.85,
+          "datetime": "2018-02-22T03:00:00Z"
+        },
+        {
+          "parameter": "o3",
+          "units": "µg/m³",
+          "value": 15.76,
+          "datetime": "2018-02-22T03:00:00Z"
+        },
+        {
+          "parameter": "co",
+          "units": "µg/m³",
+          "value": 1220,
+          "datetime": "2018-02-22T03:00:00Z"
+        }
+      ]
+    }
+  ],
+  "count": 5
+}

@@ -1,0 +1,20 @@
+[
+    {
+        "station": "Zoo Park, Hyderabad - TSPCB",
+        "location_id": 407,
+        "sensor_id": 12235578,
+        "parameter": "co",
+        "units": "ppb",
+        "latitude": 17.349694,
+        "longitude": 78.451437
+    },
+    {
+        "station": "Zoo Park, Hyderabad - TSPCB",
+        "location_id": 407,
+        "sensor_id": 12235579,
+        "parameter": "no",
+        "units": "ppb",
+        "latitude": 17.349694,
+        "longitude": 78.451437
+    }
+]

@@ -1,0 +1,20 @@
+[
+    {
+        "station": "Sanjay Palace, Agra - UPPCB",
+        "location_id": 860,
+        "sensor_id": 12235662,
+        "parameter": "pm25",
+        "units": "\u00b5g/m\u00b3",
+        "latitude": 27.19865833,
+        "longitude": 78.00598056
+    },
+    {
+        "station": "Sanjay Palace, Agra - UPPCB",
+        "location_id": 860,
+        "sensor_id": 12235664,
+        "parameter": "so2",
+        "units": "ppb",
+        "latitude": 27.19865833,
+        "longitude": 78.00598056
+    }
+]

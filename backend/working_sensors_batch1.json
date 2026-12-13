@@ -1,0 +1,11 @@
+[
+    {
+        "station": "R K Puram, Delhi - DPCC",
+        "location_id": 17,
+        "sensor_id": 12234782,
+        "parameter": "co",
+        "units": "ppb",
+        "latitude": 28.563262,
+        "longitude": 77.186937
+    }
+]

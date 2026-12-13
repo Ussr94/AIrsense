@@ -1,0 +1,74 @@
+[
+    {
+        "station": "Anand Vihar, New Delhi - DPCC",
+        "location_id": 235,
+        "sensor_id": 12235605,
+        "parameter": "co",
+        "units": "ppb",
+        "latitude": 28.646835,
+        "longitude": 77.316032
+    },
+    {
+        "station": "Anand Vihar, New Delhi - DPCC",
+        "location_id": 235,
+        "sensor_id": 12235606,
+        "parameter": "no",
+        "units": "ppb",
+        "latitude": 28.646835,
+        "longitude": 77.316032
+    },
+    {
+        "station": "Anand Vihar, New Delhi - DPCC",
+        "location_id": 235,
+        "sensor_id": 12235607,
+        "parameter": "no2",
+        "units": "ppb",
+        "latitude": 28.646835,
+        "longitude": 77.316032
+    },
+    {
+        "station": "Anand Vihar, New Delhi - DPCC",
+        "location_id": 235,
+        "sensor_id": 14340864,
+        "parameter": "nox",
+        "units": "ppb",
+        "latitude": 28.646835,
+        "longitude": 77.316032
+    },
+    {
+        "station": "Anand Vihar, New Delhi - DPCC",
+        "location_id": 235,
+        "sensor_id": 12235608,
+        "parameter": "o3",
+        "units": "\u00b5g/m\u00b3",
+        "latitude": 28.646835,
+        "longitude": 77.316032
+    },
+    {
+        "station": "Anand Vihar, New Delhi - DPCC",
+        "location_id": 235,
+        "sensor_id": 12235609,
+        "parameter": "pm10",
+        "units": "\u00b5g/m\u00b3",
+        "latitude": 28.646835,
+        "longitude": 77.316032
+    },
+    {
+        "station": "Anand Vihar, New Delhi - DPCC",
+        "location_id": 235,
+        "sensor_id": 12235610,
+        "parameter": "pm25",
+        "units": "\u00b5g/m\u00b3",
+        "latitude": 28.646835,
+        "longitude": 77.316032
+    },
+    {
+        "station": "Anand Vihar, New Delhi - DPCC",
+        "location_id": 235,
+        "sensor_id": 12235612,
+        "parameter": "so2",
+        "units": "ppb",
+        "latitude": 28.646835,
+        "longitude": 77.316032
+    }
+]

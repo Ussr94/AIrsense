@@ -1,0 +1,212 @@
+/* AirSense AI Phase 1 — weather-inspired responsive application shell */
+:root {
+  --as-bg: #eaf1fb;
+  --as-surface: #ffffff;
+  --as-surface-2: #f3f7fd;
+  --as-ink: #172b49;
+  --as-muted: #60738f;
+  --as-border: rgba(34, 73, 125, .14);
+  --as-blue: #1769aa;
+  --as-blue-2: #2c83c9;
+  --as-sidebar: #101a35;
+  --as-sidebar-2: #19294b;
+  --as-shadow: 0 16px 42px rgba(20, 49, 89, .09);
+}
+
+.airsense-redesign {
+  min-height: 100vh;
+  display: grid;
+  grid-template-columns: 258px minmax(0, 1fr);
+  background: radial-gradient(circle at 80% -10%, rgba(90, 159, 220, .24), transparent 34%), var(--as-bg);
+  color: var(--as-ink);
+}
+
+.airsense-redesign .sidebar {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  min-height: 620px;
+  display: flex;
+  flex-direction: column;
+  padding: 26px 16px 18px;
+  overflow-y: auto;
+  background: linear-gradient(180deg, var(--as-sidebar), var(--as-sidebar-2));
+  color: #edf5ff;
+  border-right: 1px solid rgba(255,255,255,.08);
+  z-index: 40;
+}
+
+.airsense-redesign .brand { color: #fff; text-decoration: none; font-size: 22px; letter-spacing: -.5px; padding: 0 12px 28px; }
+.airsense-redesign .brand-mark { background: linear-gradient(135deg, #55b8e9, #2565b4); box-shadow: 0 8px 20px rgba(31,133,199,.35); }
+.airsense-redesign .sidebar-label { padding: 0 13px 12px; color: #8ea6c9; font-size: 10px; font-weight: 800; letter-spacing: 1.7px; }
+.airsense-redesign .side-nav { display: grid; gap: 6px; }
+.airsense-redesign .nav-item {
+  width: 100%; min-height: 46px; display: flex; align-items: center; gap: 13px;
+  padding: 10px 13px; border: 1px solid transparent; border-radius: 12px;
+  background: transparent; color: #c4d2e8; text-align: left; font: inherit; font-size: 14px;
+  text-decoration: none; cursor: pointer; transition: background .18s ease, color .18s ease, transform .18s ease;
+}
+.airsense-redesign .nav-item:hover { background: rgba(255,255,255,.08); color: #fff; transform: translateX(2px); }
+.airsense-redesign .nav-item.active { background: linear-gradient(100deg, rgba(48,139,205,.34), rgba(63,112,174,.15)); border-color: rgba(131,194,239,.22); color: #fff; box-shadow: inset 3px 0 #57b6e9; }
+.airsense-redesign .nav-icon { width: 22px; flex: 0 0 22px; color: #83c9f1; font-size: 20px; text-align: center; }
+.airsense-redesign .sidebar-bottom { margin-top: auto; padding-top: 24px; }
+.airsense-redesign .sidebar-card { border: 1px solid rgba(255,255,255,.1); border-radius: 15px; background: rgba(255,255,255,.06); color: #e8f2ff; }
+.airsense-redesign .sidebar-card p { color: #a8bbd7; }
+.airsense-redesign .sidebar-bottom .button { width: 100%; margin-top: 14px; color: #d9e9fb; border-color: rgba(255,255,255,.2); }
+
+.airsense-redesign .main-area { min-width: 0; width: 100%; }
+.airsense-redesign .topbar {
+  min-height: 112px; display: flex; align-items: center; justify-content: space-between; gap: 20px;
+  padding: 22px clamp(18px, 3vw, 42px); color: #f4f8ff;
+  background: linear-gradient(112deg, #123e76 0%, #175d9b 55%, #267cb8 100%);
+  border-bottom: 1px solid rgba(255,255,255,.16); box-shadow: 0 8px 24px rgba(12,47,88,.12);
+}
+.airsense-redesign .topbar .eyebrow { color: #a9d4f2; }
+.airsense-redesign .topbar h1 { margin: 2px 0 4px; color: #fff; font-size: clamp(22px, 2.4vw, 30px); letter-spacing: -.7px; }
+.airsense-redesign .topbar p:not(.eyebrow) { margin: 0; color: #d1e4f7; font-size: 13px; }
+.airsense-redesign .topbar-actions { display: flex; align-items: center; gap: 12px; }
+.airsense-redesign .topbar .button-outline { border-color: rgba(255,255,255,.25); color: #fff; background: rgba(255,255,255,.08); }
+.airsense-redesign .topbar .button-outline:hover { background: rgba(255,255,255,.16); }
+.airsense-redesign .service-pill { display: inline-flex; align-items: center; gap: 7px; padding: 8px 11px; border: 1px solid rgba(255,255,255,.18); border-radius: 999px; color: #e7f5ff; background: rgba(5,30,63,.2); font-size: 11px; text-transform: uppercase; letter-spacing: .6px; }
+.airsense-redesign .service-pill i { width: 7px; height: 7px; border-radius: 50%; background: #f5c35b; }
+.airsense-redesign .service-pill.online i { background: #69dfa0; }
+.airsense-redesign .service-pill.offline i { background: #ff8a8a; }
+.airsense-redesign .topbar-title-group { display: flex; align-items: center; gap: 14px; }
+.airsense-redesign .mobile-menu-toggle { display: none; width: 42px; height: 42px; border: 1px solid rgba(255,255,255,.22); border-radius: 11px; background: rgba(255,255,255,.1); color: #fff; font-size: 21px; cursor: pointer; }
+
+.airsense-redesign .dashboard-content { max-width: 1600px; margin: 0 auto; padding: clamp(18px, 3vw, 38px); gap: 20px; }
+.airsense-redesign .welcome-row { padding: 22px 24px; border: 1px solid rgba(255,255,255,.65); border-radius: 18px; background: linear-gradient(115deg, #e1effc, #f7fbff); box-shadow: var(--as-shadow); }
+.airsense-redesign .welcome-row h2 { color: #173d6c; }
+.airsense-redesign .panel, .airsense-redesign .metric-card, .airsense-redesign .integration-banner {
+  border: 1px solid var(--as-border); border-radius: 17px; background: var(--as-surface); box-shadow: var(--as-shadow); color: var(--as-ink);
+}
+.airsense-redesign .panel { padding: clamp(18px, 2.2vw, 26px); }
+.airsense-redesign .panel h2, .airsense-redesign .metric-card h2 { color: #183e6a; }
+.airsense-redesign .eyebrow { color: #47759f; }
+.airsense-redesign .metric-card { min-height: 150px; padding: 21px; }
+.airsense-redesign .metric-card.air-card { background: linear-gradient(145deg, #174e89, #247db5); color: #fff; }
+.airsense-redesign .metric-card.air-card h2, .airsense-redesign .metric-card.air-card p, .airsense-redesign .metric-card.air-card .eyebrow { color: #fff; }
+.airsense-redesign .metric-card:not(.air-card) { background: linear-gradient(145deg, #fff, #f2f7fd); }
+.airsense-redesign .button-dark { background: linear-gradient(110deg, #1765a5, #2786c4); box-shadow: 0 7px 16px rgba(30,111,173,.16); }
+.airsense-redesign .button-outline { border-color: #c4d4e6; color: #23527e; background: #f7faff; }
+.airsense-redesign input, .airsense-redesign select, .airsense-redesign textarea { border-color: #c9d8e8; background: #fbfdff; color: #183653; }
+.airsense-redesign .panel-chip { background: #e8f2fc; color: #245d91; }
+.airsense-redesign .station-row, .airsense-redesign .route-option { border-color: #e0e9f3; }
+.airsense-redesign .map-panel .leaflet-container { border-radius: 14px; }
+.airsense-redesign .integration-banner { background: linear-gradient(110deg, #f3f8fe, #e7f2fc); }
+.airsense-redesign .page-footer { color: #6b819d; }
+.airsense-redesign .mobile-menu-toggle:focus-visible, .airsense-redesign .nav-item:focus-visible, .airsense-redesign button:focus-visible { outline: 3px solid #69bff0; outline-offset: 2px; }
+
+.airsense-redesign.dark-theme {
+  --as-bg: #0b1427; --as-surface: #14233c; --as-surface-2: #1a2d4b;
+  --as-ink: #e6effb; --as-muted: #a7bad3; --as-border: rgba(154,190,229,.15);
+  --as-shadow: 0 18px 44px rgba(0,0,0,.2);
+  background: radial-gradient(circle at 75% -10%, rgba(44,111,173,.22), transparent 34%), var(--as-bg);
+}
+.airsense-redesign.dark-theme .welcome-row { background: linear-gradient(115deg, #152d4d, #1a3558); border-color: rgba(160,195,231,.12); }
+.airsense-redesign.dark-theme .welcome-row h2, .airsense-redesign.dark-theme .panel h2, .airsense-redesign.dark-theme .metric-card h2 { color: #e9f4ff; }
+.airsense-redesign.dark-theme .panel, .airsense-redesign.dark-theme .metric-card:not(.air-card), .airsense-redesign.dark-theme .integration-banner { background: linear-gradient(145deg, #172944, #132139); color: #dce8f7; border-color: var(--as-border); }
+.airsense-redesign.dark-theme .eyebrow, .airsense-redesign.dark-theme .chart-footnote, .airsense-redesign.dark-theme .page-footer { color: #9db3ce; }
+.airsense-redesign.dark-theme input, .airsense-redesign.dark-theme select, .airsense-redesign.dark-theme textarea { background: #0e1b30; color: #e5effb; border-color: #334c6c; }
+.airsense-redesign.dark-theme .button-outline { background: #1a2d49; color: #d9e9fb; border-color: #3a5475; }
+.airsense-redesign.dark-theme .panel-chip { background: #203d60; color: #c5e4ff; }
+.airsense-redesign.dark-theme .station-row, .airsense-redesign.dark-theme .route-option { border-color: #2a405f; }
+.airsense-redesign.dark-theme .integration-banner { background: linear-gradient(110deg, #152945, #1b3555); }
+
+@media (max-width: 980px) {
+  .airsense-redesign { grid-template-columns: 220px minmax(0,1fr); }
+  .airsense-redesign .dashboard-content { padding: 20px; }
+}
+@media (max-width: 760px) {
+  .airsense-redesign { display: block; }
+  .airsense-redesign .sidebar { position: fixed; inset: 0 auto 0 0; width: min(82vw, 300px); height: 100dvh; min-height: 0; transform: translateX(-105%); transition: transform .22s ease; box-shadow: 20px 0 50px rgba(0,0,0,.28); }
+  .airsense-redesign.mobile-nav-open .sidebar { transform: translateX(0); }
+  .airsense-redesign.mobile-nav-open::after { content: ''; position: fixed; inset: 0; z-index: 30; background: rgba(4,13,28,.52); }
+  .airsense-redesign .mobile-menu-toggle { display: inline-grid; place-items: center; flex: 0 0 42px; }
+  .airsense-redesign .topbar { min-height: 88px; padding: 15px 16px; gap: 10px; }
+  .airsense-redesign .topbar .eyebrow { font-size: 9px; }
+  .airsense-redesign .topbar h1 { font-size: 21px; }
+  .airsense-redesign .topbar p:not(.eyebrow) { font-size: 11px; }
+  .airsense-redesign .service-pill { display: none; }
+  .airsense-redesign .topbar-actions { gap: 6px; }
+  .airsense-redesign .theme-toggle { padding: 8px 10px; font-size: 12px; }
+  .airsense-redesign .dashboard-content { padding: 14px; gap: 14px; }
+  .airsense-redesign .welcome-row { display: grid; gap: 12px; padding: 17px; }
+  .airsense-redesign .metric-grid { grid-template-columns: repeat(2, minmax(0,1fr)); gap: 10px; }
+  .airsense-redesign .metric-card { min-height: 128px; padding: 15px; }
+  .airsense-redesign .panel { padding: 16px; border-radius: 14px; }
+  .airsense-redesign .location-input-row { flex-direction: column; }
+  .airsense-redesign .location-input-row .button { width: 100%; }
+  .airsense-redesign .form-row { flex-wrap: wrap; }
+  .airsense-redesign .map-panel .leaflet-container { min-height: 420px; }
+}
+@media (max-width: 420px) {
+  .airsense-redesign .topbar-title-group { gap: 9px; }
+  .airsense-redesign .topbar h1 { font-size: 18px; }
+  .airsense-redesign .topbar p:not(.eyebrow) { display: none; }
+  .airsense-redesign .metric-grid { grid-template-columns: 1fr 1fr; }
+  .airsense-redesign .metric-card h2 { font-size: 25px; }
+  .airsense-redesign .quick-cities { display: flex; overflow-x: auto; flex-wrap: nowrap; }
+}
+
+
+
+/* Profile & Alerts components */
+.airsense-redesign .profile-settings-panel,
+.airsense-redesign .alerts-panel { display: grid; gap: 18px; }
+.airsense-redesign .panel-intro { margin: 7px 0 0; color: var(--as-muted); font-size: 12px; line-height: 1.55; }
+.airsense-redesign .profile-form { display: grid; gap: 17px; }
+.airsense-redesign .profile-form-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 15px; }
+.airsense-redesign .profile-form-grid > div,
+.airsense-redesign .profile-form > div { display: grid; gap: 7px; }
+.airsense-redesign .profile-form label,
+.airsense-redesign .alert-setting-card label { color: var(--as-muted); font-size: 11px; font-weight: 700; }
+.airsense-redesign .profile-form input,
+.airsense-redesign .profile-form select,
+.airsense-redesign .profile-form textarea,
+.airsense-redesign .alert-setting-card select {
+  box-sizing: border-box; width: 100%; min-height: 42px; padding: 10px 12px;
+  border: 1px solid var(--as-border); border-radius: 10px; font: inherit; font-size: 12px;
+}
+.airsense-redesign .profile-form textarea { resize: vertical; }
+.airsense-redesign .profile-actions,
+.airsense-redesign .button-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.airsense-redesign .profile-saved { color: #16845b; font-size: 12px; font-weight: 700; }
+.airsense-redesign .profile-preferences {
+  display: flex; justify-content: space-between; align-items: center; gap: 16px;
+  padding: 16px; border: 1px solid var(--as-border); border-radius: 13px;
+  background: var(--as-surface-2);
+}
+.airsense-redesign .profile-preferences h3 { margin: 0 0 4px; color: var(--as-ink); font-size: 14px; }
+.airsense-redesign .profile-preferences p { margin: 0; color: var(--as-muted); font-size: 11px; }
+.airsense-redesign .alert-status {
+  display: inline-flex; align-items: center; padding: 7px 11px; border-radius: 999px;
+  background: #fff2df; color: #966018; font-size: 10px; font-weight: 800;
+}
+.airsense-redesign .alert-status.enabled { background: #e4f7ed; color: #14764d; }
+.airsense-redesign .alert-settings-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 13px; }
+.airsense-redesign .alert-setting-card {
+  display: grid; align-content: start; gap: 7px; min-width: 0; padding: 15px;
+  border: 1px solid var(--as-border); border-radius: 13px; background: var(--as-surface-2);
+}
+.airsense-redesign .alert-setting-card strong { color: var(--as-ink); font-size: 12px; }
+.airsense-redesign .alert-setting-card p { margin: 0 0 5px; color: var(--as-muted); font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; }
+.airsense-redesign .alert-toggle-row {
+  display: flex; align-items: center; gap: 10px; padding: 13px 15px;
+  border: 1px solid var(--as-border); border-radius: 11px; color: var(--as-ink); font-size: 12px;
+}
+.airsense-redesign .alert-warning {
+  padding: 15px 17px; border: 1px solid #edc778; border-left: 4px solid #d89a36;
+  border-radius: 12px; background: #fff8e8; color: #76501b; font-size: 12px; line-height: 1.55;
+}
+.airsense-redesign .alert-warning p { margin: 5px 0 0; }
+.airsense-redesign.dark-theme .alert-warning { border-color: #795b2b; background: #3a2d1c; color: #f3d8a7; }
+.airsense-redesign.dark-theme .profile-preferences,
+.airsense-redesign.dark-theme .alert-setting-card { background: #1a2d49; }
+.airsense-redesign.dark-theme .alert-status.enabled { background: #164a3a; color: #a9f0ca; }
+.airsense-redesign.dark-theme .alert-status { background: #4b3920; color: #f3d8a7; }
+@media (max-width: 650px) {
+  .airsense-redesign .profile-form-grid,
+  .airsense-redesign .alert-settings-grid { grid-template-columns: 1fr; }
+  .airsense-redesign .profile-preferences { align-items: flex-start; flex-direction: column; }
+}
