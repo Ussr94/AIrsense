@@ -66,6 +66,10 @@ def ordinary_kriging(df, latitude, longitude):
     coords = np.asarray([[r[0], r[1]] for r in rows], dtype=float)
     values = np.asarray([r[2] for r in rows], dtype=float)
     xy = _project_local_km(coords[:, 0], coords[:, 1], latitude, longitude)
+    target_distances = np.sqrt(np.sum(xy * xy, axis=1))
+    exact_matches = np.flatnonzero(target_distances < 1e-9)
+    if len(exact_matches):
+        return float(values[int(exact_matches[0])]), 0.0
 
     # Collapse exact duplicate coordinates only when they agree; otherwise data
     # provenance is ambiguous and the caller should not average them silently.
