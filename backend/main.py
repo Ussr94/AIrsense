@@ -1548,7 +1548,7 @@ def forecast_pm25_gru(request: GRUForecastRequest):
 def forecast_pm25_gru_24h_automatic():
     from datetime import datetime, timezone
 
-    # Reuse the working InfluxDB preview endpoint.
+    # Read from one explicitly configured station; never silently fall back to Delhi.
     preview = preview_gru_24h_input()
     rows = preview.get("readings", [])
 
@@ -1607,6 +1607,19 @@ def forecast_pm25_gru_24h_automatic():
             )
         )
 
+    # Reject old data even if it contains 24 consecutive historical rows.
+    latest_age_hours = (
+        datetime.now(timezone.utc) - sorted_readings[-1][0]
+    ).total_seconds() / 3600
+    if latest_age_hours < 0 or latest_age_hours > 3:
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "Latest complete station reading is older than the 3-hour "
+                "freshness limit. Live GRU forecast is unavailable."
+            )
+        )
+
     # Select the latest 24 complete hourly readings.
     latest_24 = sorted_readings[-24:]
 
@@ -1639,8 +1652,8 @@ def forecast_pm25_gru_24h_automatic():
     result = forecast_pm25_gru_24h(request)
 
     result["source"] = "influxdb_multi_horizon_gru"
-    result["is_live"] = False
-    result["station"] = "R K Puram, Delhi - DPCC"
+    result["is_live"] = True
+    result["station"] = preview["station"]
 
     result["input_period"] = {
         "readings_used": 24,
@@ -1648,10 +1661,11 @@ def forecast_pm25_gru_24h_automatic():
         "end_timestamp": latest_24[-1][0].isoformat(),
     }
 
+    result["latest_data_age_hours"] = round(latest_age_hours, 2)
     result["unit_warning"] = (
-        "Confirm that the NO2 unit in the training dataset "
-        "matches the InfluxDB sensor unit (ppb) before "
-        "interpreting forecasts as reliable."
+        "InfluxDB station metadata identifies NO2 in ppb. Verify that the "
+        "GRU training CSV uses the same unit before interpreting this "
+        "forecast. Compare model metrics with the persistence baseline."
     )
 
     result["note"] = (
@@ -1792,54 +1806,78 @@ def get_readings(
     }
 
 @app.get("/api/forecast/gru-24h/input-preview")
-def preview_gru_24h_input():
+def preview_gru_24h_input(
+    location: str | None = Query(default=None, max_length=120)
+):
+    """Preview hourly GRU inputs for one explicitly configured station."""
     _url, _org, bucket, _token = influx_settings()
-
-    pm25_sensor = "OpenAQ sensor 12234787"
-    pm10_sensor = "OpenAQ sensor 12234786"
-    no2_sensor = "OpenAQ sensor 12234784"
+    selected_location = location or os.getenv("GRU_FORECAST_LOCATION", "").strip()
+    if not selected_location:
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "GRU forecast station is not configured. Set "
+                "GRU_FORECAST_LOCATION in the backend .env file to the exact "
+                "InfluxDB location name containing pm25, pm10, and no2 data."
+            ),
+        )
 
     flux = (
         f"from(bucket: {json.dumps(bucket)})"
         ' |> range(start: -30d)'
         ' |> filter(fn: (r) => r._measurement == "air_quality")'
+        f' |> filter(fn: (r) => r.location == {json.dumps(selected_location)})'
         ' |> filter(fn: (r) => '
-        f'r.location == {json.dumps(pm25_sensor)} or '
-        f'r.location == {json.dumps(pm10_sensor)} or '
-        f'r.location == {json.dumps(no2_sensor)})'
-        ' |> filter(fn: (r) => '
-        'r._field == "pm25" or '
-        'r._field == "pm10" or '
-        'r._field == "no2")'
+        'r._field == "pm25" or r._field == "pm10" or r._field == "no2")'
         ' |> aggregateWindow(every: 1h, fn: mean, createEmpty: false)'
         ' |> group(columns: [])'
         ' |> pivot(rowKey: ["_time"], columnKey: ["_field"], valueColumn: "_value")'
         ' |> keep(columns: ["_time", "pm25", "pm10", "no2"])'
-        # Fetch the newest rows first, limit them, then return chronological order.
         ' |> sort(columns: ["_time"], desc: true)'
         ' |> limit(n: 100)'
         ' |> sort(columns: ["_time"])'
     )
 
-    raw_data = run_flux_query(flux)
-    rows = parse_influx_csv(raw_data)
-
-    preview = []
-
-    for row in rows:
-        item = {
+    rows = parse_influx_csv(run_flux_query(flux))
+    preview = [
+        {
             "timestamp": row.get("_time"),
             "pm25": row.get("pm25"),
             "pm10": row.get("pm10"),
             "no2": row.get("no2"),
         }
-        preview.append(item)
+        for row in rows
+    ]
+    complete_rows = [
+        row for row in preview
+        if all(row.get(field) is not None for field in ("pm25", "pm10", "no2"))
+    ]
+
+    latest_data_age_hours = None
+    if complete_rows:
+        try:
+            latest_timestamp = datetime.fromisoformat(
+                complete_rows[-1]["timestamp"].replace("Z", "+00:00")
+            )
+            if latest_timestamp.tzinfo is None:
+                latest_timestamp = latest_timestamp.replace(tzinfo=timezone.utc)
+            latest_timestamp = latest_timestamp.astimezone(timezone.utc)
+            latest_data_age_hours = (
+                datetime.now(timezone.utc) - latest_timestamp
+            ).total_seconds() / 3600
+        except (TypeError, ValueError, AttributeError):
+            latest_data_age_hours = None
 
     return {
         "source": "influxdb",
-        "station": "R K Puram, Delhi - DPCC",
+        "station": selected_location,
         "bucket": bucket,
         "count": len(preview),
+        "complete_readings": len(complete_rows),
+        "latest_data_age_hours": (
+            round(latest_data_age_hours, 2)
+            if latest_data_age_hours is not None else None
+        ),
         "readings": preview,
     }
 
