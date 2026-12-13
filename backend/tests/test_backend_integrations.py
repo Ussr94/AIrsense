@@ -203,19 +203,22 @@ class TestGRUInference(unittest.TestCase):
         settings.assert_not_called()
 
     def test_gru_preview_queries_only_training_station(self):
-        csv_payload = (
-            "#datatype,string,long,dateTime:RFC3339,double,string,string,string\n"
-            "#group,false,false,false,false,true,true,true\n"
-            "result,table,_time,_value,_field,location\n"
-            ",,2026-12-13T06:00:00Z,25.0,pm25,R K Puram, Delhi - DPCC\n"
-        )
+        rows = [{
+            "_time": "2026-12-13T06:00:00Z",
+            "location": main.GRU_TRAINING_STATION,
+            "pm25": "25.0",
+            "pm10": "40.0",
+            "no2": "12.0",
+        }]
         with (
             patch.object(main, "influx_settings", return_value=("url", "org", "bucket", "token")),
-            patch.object(main, "run_flux_query", return_value=csv_payload) as query,
+            patch.object(main, "run_flux_query", return_value="flux") as query,
+            patch.object(main, "parse_influx_csv", return_value=rows),
         ):
             result = main.preview_gru_24h_input(location=None)
         self.assertEqual(result["station"], main.GRU_TRAINING_STATION)
         self.assertIn('r.location == "R K Puram, Delhi - DPCC"', query.call_args.args[0])
+        self.assertEqual(result["complete_readings"], 1)
         self.assertFalse(result["has_24_consecutive_fresh_hours"])
 
 
