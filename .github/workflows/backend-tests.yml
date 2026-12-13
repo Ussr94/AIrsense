@@ -20,7 +20,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install test dependencies
-        run: python -m pip install --upgrade pip fastapi numpy pandas
+        run: python -m pip install --upgrade pip fastapi numpy pandas python-dotenv
       - name: Compile backend Python files
         run: python -m compileall -q .
       - name: Run backend unit and mocked integration tests
