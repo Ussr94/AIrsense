@@ -34,7 +34,7 @@ The dashboard defaults to Pune for local city context. The committed multi-horiz
 | Frontend build | Implemented | Latest GitHub Actions frontend build passed |
 | Final documentation | This report and backend testing guide | Browser screenshots and final live demonstration evidence still need to be added |
 
-## GRU evaluation — report honestly
+## GRU evaluation and improvement experiment — report honestly
 
 The committed held-out multi-horizon prediction artifact was independently evaluated from `backend/Data/gru_3h_to_24h_predictions.csv`. These are existing offline evaluation results, not live forecast accuracy guarantees.
 
@@ -49,7 +49,7 @@ The committed held-out multi-horizon prediction artifact was independently evalu
 | +21h | 39.35 | 43.45 | GRU |
 | +24h | 38.64 | 24.12 | Persistence |
 
-The current model is not consistently better than the persistence baseline. Its R² values are negative at most horizons in the committed metrics. **Do not claim that the GRU is accurate or production-validated.**
+A leakage-aware experiment runner is now available at `backend/experiment_gru.py`. It uses chronological train/validation/test periods, a small GRU search selected on validation only, and a final untouched test comparison against persistence. It saves any candidate model separately and never overwrites the current production model. Run it using the manual GitHub Actions workflow `.github/workflows/gru-experiment.yml` or from the backend environment with `python experiment_gru.py`. The experiment has been added to the repository, but **has not yet been executed**; no improved weights or improved accuracy are claimed.\n\nThe current model is not consistently better than the persistence baseline. Its R² values are negative at most horizons in the committed metrics. **Do not claim that the GRU is accurate or production-validated.**
 
 The automatic forecast is restricted to the training station, R K Puram, Delhi - DPCC, and requires 24 consecutive hourly observations that are no more than three hours old. The model returns PM2.5 concentration forecasts, not composite CPCB AQI. Accuracy improvement and any extension to a 48-hour horizon are future work; do not change model weights or architecture without a reproducible time-based validation and unit audit.
 
@@ -101,7 +101,7 @@ Perform these checks in the running browser application after the local smoke te
 
 ## Known limitations / future work
 
-- GRU accuracy needs further work using more representative, verified hourly training data, consistent pollutant units, chronological validation, and comparison with persistence. Do not tune against the held-out test set.
+- GRU accuracy needs further work using more representative, verified hourly training data, consistent pollutant units, chronological validation, and comparison with persistence. The new experiment runner is committed but its run and results are pending. Do not tune against the held-out test set.
 - A 48-hour GRU forecast is not implemented.
 - Forecast values are PM2.5 estimates, not a full multi-pollutant AQI forecast.
 - Live provider/database availability depends on valid local credentials, network access, and the services being operational.
