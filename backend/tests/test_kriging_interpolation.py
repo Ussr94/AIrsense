@@ -32,6 +32,7 @@ class TestOrdinaryKriging(unittest.TestCase):
     def test_rejects_collinear_stations(self):
         data = self.stations.copy()
         data["latitude"] = [0.0, 0.0, 0.0, 0.0]
+        data["longitude"] = [0.0, 1.0, 2.0, 3.0]
         with self.assertRaisesRegex(ValueError, "non-collinear"):
             ordinary_kriging(data, 0.0, 0.4)
 
