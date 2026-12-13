@@ -33,6 +33,47 @@ TARGET_FIELDS = {
 }
 
 
+def normalize_observation_value(parameter_name: str, unit: str, value: Any) -> tuple[str, float] | None:
+    """Normalize OpenAQ values to the canonical units used by AirSense.
+
+    PM2.5/PM10 are stored as µg/m³. NO2 is stored as ppb to match the
+    committed GRU training dataset. Unknown units are rejected, never guessed.
+    """
+    parameter = str(parameter_name or "").strip().lower()
+    parameter = TARGET_FIELDS.get(parameter)
+    normalized_unit = (
+        str(unit or "").strip().lower()
+        .replace("µ", "u").replace("μ", "u").replace("³", "3")
+        .replace(" ", "")
+    )
+    try:
+        numeric = float(value)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(numeric) or numeric < 0:
+        return None
+
+    if parameter in {"pm25", "pm10"}:
+        if normalized_unit in {"ug/m3", "ugm-3"}:
+            return parameter, numeric
+        if normalized_unit in {"mg/m3", "mgm-3"}:
+            return parameter, numeric * 1000.0
+        return None
+
+    if parameter == "no2":
+        # GRU training data records NO2 in ppb. Convert mass units at
+        # 25 °C and 1 atm using the ideal-gas molar volume.
+        if normalized_unit == "ppb":
+            return parameter, numeric
+        if normalized_unit == "ppm":
+            return parameter, numeric * 1000.0
+        if normalized_unit in {"ug/m3", "ugm-3"}:
+            return parameter, numeric * 24.45 / 46.0055
+        if normalized_unit in {"mg/m3", "mgm-3"}:
+            return parameter, numeric * 1000.0 * 24.45 / 46.0055
+    return None
+
+
 def parse_timestamp(value: Any) -> datetime | None:
     if not value:
         return None
@@ -107,18 +148,15 @@ def collect_once(
                 sensor = sensor_by_id.get(observation.get("sensorsId"), {})
                 parameter = sensor.get("parameter") or {}
                 parameter_name = str(parameter.get("name") or "").strip().lower()
-                field = TARGET_FIELDS.get(parameter_name)
-                if not field:
-                    continue
-
-                try:
-                    value = float(observation.get("value"))
-                except (TypeError, ValueError):
+                normalized = normalize_observation_value(
+                    parameter_name,
+                    parameter.get("units") or parameter.get("unit"),
+                    observation.get("value"),
+                )
+                if normalized is None:
                     skipped_invalid += 1
                     continue
-                if not math.isfinite(value) or value < 0:
-                    skipped_invalid += 1
-                    continue
+                field, value = normalized
 
                 observed_at = parse_timestamp(
                     (observation.get("datetime") or {}).get("utc")
