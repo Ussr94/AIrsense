@@ -1806,133 +1806,105 @@ def get_readings(
     }
 
 @app.get("/api/forecast/gru-24h/input-preview")
+# The committed GRU training CSV was prepared from this station's hourly
+# series. Do not apply this model to Pune or another station without retraining.
+GRU_TRAINING_STATION = "R K Puram, Delhi - DPCC"
+
+
 def preview_gru_24h_input(
     location: str | None = Query(default=None, max_length=120)
 ):
-    """Preview the best available hourly GRU station, preferring configured location."""
+    """Preview only the station used to build the committed GRU training data."""
     _url, _org, bucket, _token = influx_settings()
-    preferred_location = (
-        location or os.getenv("GRU_FORECAST_LOCATION", "").strip()
-    )
+    requested_location = (location or "").strip()
+    configured_location = os.getenv("GRU_FORECAST_LOCATION", "").strip()
+    training_location = configured_location or GRU_TRAINING_STATION
 
-    # Query all stations when the preferred station is absent or unsuitable.
-    # Keep location as a grouping key so readings from different stations are
-    # never combined into one artificial time series.
-    def query_station(selected_location: str | None) -> list[dict[str, str]]:
-        location_filter = (
-            f' |> filter(fn: (r) => r.location == {json.dumps(selected_location)})'
-            if selected_location else ""
-        )
-        flux = (
-            f"from(bucket: {json.dumps(bucket)})"
-            ' |> range(start: -30d)'
-            ' |> filter(fn: (r) => r._measurement == "air_quality")'
-            f"{location_filter}"
-            ' |> filter(fn: (r) => '
-            'r._field == "pm25" or r._field == "pm10" or r._field == "no2")'
-            ' |> aggregateWindow(every: 1h, fn: mean, createEmpty: false)'
-            ' |> group(columns: ["location"])'
-            ' |> pivot(rowKey: ["_time"], columnKey: ["_field"], valueColumn: "_value")'
-            ' |> keep(columns: ["_time", "location", "pm25", "pm10", "no2"])'
-            ' |> sort(columns: ["_time"], desc: true)'
-            ' |> limit(n: 100)'
-            ' |> sort(columns: ["_time"])'
-        )
-        return parse_influx_csv(run_flux_query(flux))
-
-    # Always inspect all stations. A configured station may contain many
-    # historical rows while another station has fresher usable observations.
-    rows = query_station(None)
-
-    by_station: dict[str, list[dict]] = {}
-    for row in rows:
-        station_name = str(row.get("location") or preferred_location or "").strip()
-        if station_name:
-            by_station.setdefault(station_name, []).append({
-                "timestamp": row.get("_time"),
-                "pm25": row.get("pm25"),
-                "pm10": row.get("pm10"),
-                "no2": row.get("no2"),
-            })
-
-    now = datetime.now(timezone.utc)
-
-    def station_quality(item):
-        station_name, station_rows = item
-        valid = []
-        for row in station_rows:
-            try:
-                timestamp = datetime.fromisoformat(
-                    str(row["timestamp"]).replace("Z", "+00:00")
-                )
-                if timestamp.tzinfo is None:
-                    timestamp = timestamp.replace(tzinfo=timezone.utc)
-                values = [float(row[field]) for field in ("pm25", "pm10", "no2")]
-                if not all(math.isfinite(value) and value >= 0 for value in values):
-                    continue
-                valid.append((timestamp.astimezone(timezone.utc), row))
-            except (KeyError, TypeError, ValueError):
-                continue
-        valid.sort(key=lambda pair: pair[0])
-        latest_age = (
-            (now - valid[-1][0]).total_seconds() / 3600 if valid else float("inf")
-        )
-        # Count only the consecutive hourly run ending at the newest reading.
-        # An older 24-hour run must not make a station appear forecast-ready
-        # when its latest observations contain gaps.
-        latest_consecutive = 0
-        if valid:
-            latest_consecutive = 1
-            for index in range(len(valid) - 1, 0, -1):
-                difference = (
-                    valid[index][0] - valid[index - 1][0]
-                ).total_seconds()
-                if difference != 3600:
-                    break
-                latest_consecutive += 1
-        is_usable = (
-            latest_consecutive >= 24
-            and 0 <= latest_age <= 3
-        )
-        preferred_tie_break = int(station_name == preferred_location)
-        return (is_usable, -latest_age, len(valid), preferred_tie_break, station_name, valid)
-
-    candidates = [station_quality(item) for item in by_station.items()]
-    if not candidates:
+    if requested_location and requested_location != training_location:
         raise HTTPException(
-            status_code=503,
-            detail="No complete PM2.5, PM10, and NO2 hourly readings were found in InfluxDB.",
+            status_code=409,
+            detail=(
+                "This GRU model was trained for "
+                f"'{training_location}'. A different station requires a "
+                "station-specific retraining and evaluation."
+            ),
         )
 
-    # Prefer a station that can actually support a live forecast. Otherwise
-    # return the freshest station preview so the caller can explain the gap.
-    candidates.sort(
-        key=lambda candidate: (
-            candidate[0], candidate[1], candidate[2], candidate[3]
-        ),
-        reverse=True,
+    flux = (
+        f"from(bucket: {json.dumps(bucket)})"
+        ' |> range(start: -30d)'
+        ' |> filter(fn: (r) => r._measurement == "air_quality")'
+        f' |> filter(fn: (r) => r.location == {json.dumps(training_location)})'
+        ' |> filter(fn: (r) => '
+        'r._field == "pm25" or r._field == "pm10" or r._field == "no2")'
+        ' |> aggregateWindow(every: 1h, fn: mean, createEmpty: false)'
+        ' |> group(columns: ["location"])'
+        ' |> pivot(rowKey: ["_time"], columnKey: ["_field"], valueColumn: "_value")'
+        ' |> keep(columns: ["_time", "location", "pm25", "pm10", "no2"])'
+        ' |> sort(columns: ["_time"], desc: true)'
+        ' |> limit(n: 100)'
+        ' |> sort(columns: ["_time"])'
     )
-    usable = [candidate for candidate in candidates if candidate[0]]
-    selected = usable[0] if usable else candidates[0]
-    _is_usable, _freshness, _count, _preferred, station_name, valid = selected
-    selected_rows = [row for _timestamp, row in valid][-100:]
+    rows = parse_influx_csv(run_flux_query(flux))
+
+    valid = []
+    for row in rows:
+        try:
+            timestamp = datetime.fromisoformat(
+                str(row["_time"]).replace("Z", "+00:00")
+            )
+            if timestamp.tzinfo is None:
+                timestamp = timestamp.replace(tzinfo=timezone.utc)
+            values = [float(row[field]) for field in ("pm25", "pm10", "no2")]
+            if not all(math.isfinite(value) and value >= 0 for value in values):
+                continue
+            valid.append((timestamp.astimezone(timezone.utc), {
+                "timestamp": row["_time"],
+                "pm25": row["pm25"],
+                "pm10": row["pm10"],
+                "no2": row["no2"],
+            }))
+        except (KeyError, TypeError, ValueError):
+            continue
+
+    valid.sort(key=lambda pair: pair[0])
+    now = datetime.now(timezone.utc)
     latest_age = (
         (now - valid[-1][0]).total_seconds() / 3600 if valid else None
     )
 
+    latest_consecutive = 0
+    if valid:
+        latest_consecutive = 1
+        for index in range(len(valid) - 1, 0, -1):
+            difference = (
+                valid[index][0] - valid[index - 1][0]
+            ).total_seconds()
+            if difference != 3600:
+                break
+            latest_consecutive += 1
+
+    is_ready = (
+        latest_consecutive >= 24
+        and latest_age is not None
+        and 0 <= latest_age <= 3
+    )
+
     return {
         "source": "influxdb",
-        "station": station_name,
+        "station": training_location,
         "bucket": bucket,
-        "count": len(selected_rows),
+        "count": len(valid),
         "complete_readings": len(valid),
-        "has_24_consecutive_fresh_hours": bool(usable),
+        "latest_consecutive_hours": latest_consecutive,
+        "has_24_consecutive_fresh_hours": bool(is_ready),
         "latest_data_age_hours": round(latest_age, 2) if latest_age is not None else None,
-        "readings": selected_rows,
+        "readings": [row for _timestamp, row in valid[-100:]],
         "selection_note": (
-            "Selected the freshest station with 24 consecutive hourly readings."
-            if usable else
-            "No station currently has 24 consecutive hourly readings with data no older than 3 hours."
+            "Training station has 24 consecutive hourly readings and the latest is no older than 3 hours."
+            if is_ready else
+            f"GRU training station '{training_location}' does not yet have 24 consecutive fresh hourly readings. "
+            "The model will not use another station as a substitute."
         ),
     }
 
