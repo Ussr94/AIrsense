@@ -5,7 +5,7 @@ import './AppEnhancements.css'
 import './AppRedesign.css'
 import './AppWeather.css'
 
-const API = 'http://127.0.0.1:8001'
+const API = (import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8001').replace(/\\/+$/, '')
 
 type ApiState = 'checking' | 'online' | 'offline'
 type Coordinates = { latitude: number; longitude: number }
