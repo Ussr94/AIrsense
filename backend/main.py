@@ -1367,6 +1367,69 @@ def predict_spatial_pm25(request: IDWRequest):
     }
 
 
+class KrigingRequest(BaseModel):
+    latitude: float = Field(ge=-90, le=90)
+    longitude: float = Field(ge=-180, le=180)
+
+
+@app.post("/api/spatial/kriging")
+def predict_spatial_pm25_kriging(request: KrigingRequest):
+    """Estimate PM2.5 with ordinary kriging from fresh nearby OpenAQ stations."""
+    import pandas as pd
+    from kriging_interpolation import ordinary_kriging
+
+    # Reuse the existing provider validation, unit normalization and six-hour
+    # freshness rules so IDW and kriging operate on the same verified inputs.
+    nearby = predict_spatial_pm25(
+        IDWRequest(latitude=request.latitude, longitude=request.longitude)
+    )
+    stations = nearby.get("stations_used", [])
+    if len(stations) < 4:
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "Ordinary kriging requires at least 4 distinct fresh nearby "
+                f"PM2.5 stations. Found: {len(stations)}."
+            ),
+        )
+
+    frame = pd.DataFrame(stations)
+    try:
+        estimate, variance = ordinary_kriging(
+            frame, request.latitude, request.longitude
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    if not math.isfinite(estimate) or not math.isfinite(variance):
+        raise HTTPException(
+            status_code=500,
+            detail="Kriging calculation returned an invalid result.",
+        )
+
+    return {
+        "source": "OpenAQ nearby monitoring stations",
+        "method": "ordinary_kriging",
+        "latitude": request.latitude,
+        "longitude": request.longitude,
+        "estimated_pm25": round(float(estimate), 2),
+        "kriging_variance": round(float(variance), 4),
+        "units": "µg/m³",
+        "station_count": len(stations),
+        "readings_used": len(stations),
+        "data_timestamp": nearby["data_timestamp"],
+        "data_age_hours": nearby["data_age_hours"],
+        "freshness_window_hours": nearby["freshness_window_hours"],
+        "stations_used": stations,
+        "is_live": True,
+        "note": (
+            "Ordinary-kriging spatial estimate from fresh nearby OpenAQ PM2.5 "
+            "readings. Variance is a model-based uncertainty measure, not a "
+            "validated prediction interval or official AQI."
+        ),
+    }
+
+
 _GRU_ASSETS = None
 
 
