@@ -82,10 +82,8 @@ class TestOpenAQAndIDW(unittest.TestCase):
                 return latest[int(path.split("/")[1])]
             self.fail(f"Unexpected OpenAQ path: {path}")
 
-        with (
-            patch.object(main, "openaq_get", side_effect=fake_openaq),
-            patch.object(main, "write_influx_point") as write_point,
-        ):
+        with patch.object(main, "openaq_get", side_effect=fake_openaq):
+            result = main.predict_spatial_pm25(
                 main.IDWRequest(latitude=18.52, longitude=73.85)
             )
 
@@ -141,8 +139,10 @@ class TestRoutePollution(unittest.TestCase):
         request = main.RouteAirRequest(samples=[
             main.RouteSample(route_index=0, latitude=18.52, longitude=73.85)
         ])
-        with patch.object(main, "openaq_get", side_effect=fake_openaq), \\
-             patch.object(main, "write_influx_point") as write_point:
+        with (
+            patch.object(main, "openaq_get", side_effect=fake_openaq),
+            patch.object(main, "write_influx_point") as write_point,
+        ):
             result = main.get_route_air_quality(request)
 
         self.assertEqual(result["samples"][0]["pm25"], 25.0)
