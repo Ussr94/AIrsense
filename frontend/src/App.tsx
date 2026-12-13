@@ -728,12 +728,8 @@ const lastMapCenterRef = useRef<Coordinates | null>(null)
     setForecastLoading(true)
     setForecastMessage('Generating GRU forecast...')
     try {
-      const forecastParams = new URLSearchParams({
-        station: 'Mhada Colony, Pune - IITM',
-        demo: 'true',
-      })
       const response = await fetch(
-        `${API}/api/forecast/gru-24h/automatic?${forecastParams.toString()}`,
+        `${API}/api/forecast/gru-24h/automatic`,
       )
       const body = await response.json()
       if (!response.ok) throw new Error(body.detail || 'Could not load forecast.')
@@ -1385,6 +1381,11 @@ const lastMapCenterRef = useRef<Coordinates | null>(null)
                     <strong>{forecastData.forecast.length} prediction points</strong>
                   </div>
                 </div>
+                {forecastData.unit_warning && (
+                  <p className="chart-footnote">
+                    Data quality warning: {forecastData.unit_warning}
+                  </p>
+                )}
                 <p className="chart-footnote">
                   Predicted PM2.5 in {forecastData.units}. This output is a model demonstration, not a live measurement or official AQI prediction.
                 </p>
