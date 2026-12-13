@@ -1430,6 +1430,44 @@ def predict_spatial_pm25_kriging(request: KrigingRequest):
     }
 
 
+@app.post("/api/spatial/kriging/validate")
+def validate_spatial_kriging(request: KrigingRequest):
+    """Run live leave-one-station-out validation and compare with IDW."""
+    import pandas as pd
+    from kriging_interpolation import leave_one_out_validation
+
+    nearby = predict_spatial_pm25(
+        IDWRequest(latitude=request.latitude, longitude=request.longitude)
+    )
+    stations = nearby.get("stations_used", [])
+    if len(stations) < 5:
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "Live leave-one-out validation requires at least 5 distinct "
+                f"fresh nearby stations. Found: {len(stations)}."
+            ),
+        )
+    try:
+        report = leave_one_out_validation(
+            pd.DataFrame(stations), minimum_stations=5
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    report["source"] = "OpenAQ fresh nearby station readings"
+    report["units"] = "µg/m³"
+    report["data_timestamp"] = nearby["data_timestamp"]
+    report["freshness_window_hours"] = nearby["freshness_window_hours"]
+    report["stations_used"] = stations
+    report["interpretation"] = (
+        "Local leave-one-station-out validation. Lower MAE and RMSE indicate "
+        "better held-out accuracy. This small-area sample is not a universal "
+        "accuracy guarantee."
+    )
+    return report
+
+
 _GRU_ASSETS = None
 
 
