@@ -2,6 +2,12 @@ name: GRU candidate experiment
 
 on:
   workflow_dispatch:
+  push:
+    branches: [audit-fixes]
+    paths:
+      - 'backend/experiment_gru.py'
+      - 'backend/Data/air_quality_hourly_with_gaps.csv'
+      - '.github/workflows/gru-experiment.yml'
 
 permissions:
   contents: read
