@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import MapCanvas, { type MapRoute, type MapStation } from './MapCanvas'
+import AQIHistoryForecast from './AQIHistoryForecast'
 import './App.css'
 import './AppEnhancements.css'
 import './AppRedesign.css'
@@ -1285,7 +1286,24 @@ const lastMapCenterRef = useRef<Coordinates | null>(null)
 
 
 
+{activeSection === 'overview' && coordinates && (
+          <AQIHistoryForecast
+            latitude={coordinates.latitude}
+            longitude={coordinates.longitude}
+            location={location}
+          />
+)}
+
 {activeSection === 'trends' && (
+          <>
+          {coordinates && (
+            <AQIHistoryForecast
+              latitude={coordinates.latitude}
+              longitude={coordinates.longitude}
+              location={location}
+            />
+          )}
+
           <section className="panel trend-panel" id="trends">
             <div className="panel-heading">
               <div>
@@ -1322,6 +1340,7 @@ const lastMapCenterRef = useRef<Coordinates | null>(null)
               Historical values are retrieved from InfluxDB. Sensor collection frequency may vary.
             </p>
           </section>
+          </>
 )}
 
 {activeSection === 'forecast' && (
