@@ -5,7 +5,7 @@ import os
 import re
 import threading
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from io import StringIO
 from pathlib import Path
 from urllib.error import HTTPError, URLError
@@ -1163,80 +1163,142 @@ class GRUForecastRequest(BaseModel):
 
 @app.post("/api/spatial/idw")
 def predict_spatial_pm25(request: IDWRequest):
-    """Estimate PM2.5 using recent readings from Pune monitoring stations."""
-
+    """Estimate PM2.5 from fresh nearby OpenAQ monitoring stations."""
     import pandas as pd
 
-    data_path = (
-        Path(__file__).resolve().parent
-        / "Data"
-        / "pune_pm25_historical.csv"
+    # Query OpenAQ directly. Do not depend on the area endpoint, which also
+    # writes measurements to InfluxDB as a side effect.
+    locations_response = openaq_get(
+        "locations",
+        {
+            "coordinates": f"{request.latitude:.4f},{request.longitude:.4f}",
+            "radius": "25000",
+            "limit": "100",
+            "page": "1",
+        },
     )
 
-    if not data_path.is_file():
+    candidates = []
+    for station in locations_response.get("results", []):
+        coordinates = station.get("coordinates") or {}
+        try:
+            station_lat = float(coordinates.get("latitude"))
+            station_lon = float(coordinates.get("longitude"))
+        except (TypeError, ValueError):
+            continue
+        distance = haversine_km(
+            request.latitude, request.longitude, station_lat, station_lon
+        )
+        candidates.append((distance, station))
+
+    candidates.sort(key=lambda item: item[0])
+    now = datetime.now(timezone.utc)
+    freshness_limit = 6 * 60 * 60
+    station_rows = []
+
+    # Check a reasonable number of the nearest stations so stale/no-PM2.5
+    # locations do not prevent using other nearby valid monitors.
+    for distance, station in candidates[:15]:
+        station_id = station.get("id")
+        if station_id is None:
+            continue
+
+        sensors = station.get("sensors") or []
+        if not sensors:
+            sensor_response = openaq_get(
+                f"locations/{station_id}/sensors",
+                {"limit": "100", "page": "1"},
+            )
+            sensors = sensor_response.get("results", [])
+        sensor_by_id = {sensor.get("id"): sensor for sensor in sensors}
+
+        latest_response = openaq_get(
+            f"locations/{station_id}/latest",
+            {"limit": "100", "page": "1"},
+        )
+
+        station_name = (
+            station.get("name")
+            or station.get("locality")
+            or f"OpenAQ station {station_id}"
+        )
+        best_reading = None
+
+        for item in latest_response.get("results", []):
+            sensor = sensor_by_id.get(item.get("sensorsId"), {})
+            parameter = sensor.get("parameter") or {}
+            parameter_name = str(parameter.get("name") or "").lower().strip()
+            if parameter_name not in {"pm25", "pm2.5", "pm2_5"}:
+                continue
+
+            try:
+                value = float(item.get("value"))
+            except (TypeError, ValueError):
+                continue
+            if not math.isfinite(value) or value < 0:
+                continue
+
+            utc_text = (item.get("datetime") or {}).get("utc")
+            if not utc_text:
+                continue
+            try:
+                observed_at = datetime.fromisoformat(
+                    utc_text.replace("Z", "+00:00")
+                )
+                if observed_at.tzinfo is None:
+                    observed_at = observed_at.replace(tzinfo=timezone.utc)
+                observed_at = observed_at.astimezone(timezone.utc)
+            except ValueError:
+                continue
+
+            age_seconds = (now - observed_at).total_seconds()
+            if age_seconds < 0 or age_seconds > freshness_limit:
+                continue
+
+            unit = (
+                str(parameter.get("units") or "")
+                .lower()
+                .strip()
+                .replace("µ", "u")
+                .replace("μ", "u")
+                .replace("³", "3")
+                .replace(" ", "")
+            )
+            if unit in {"ug/m3", "ugm-3"}:
+                value_ug_m3 = value
+            elif unit in {"mg/m3", "mgm-3"}:
+                value_ug_m3 = value * 1000.0
+            else:
+                # Do not silently treat unsupported units as µg/m³.
+                continue
+
+            if best_reading is None or observed_at > best_reading["timestamp"]:
+                best_reading = {
+                    "station": station_name,
+                    "latitude": float(
+                        (station.get("coordinates") or {}).get("latitude")
+                    ),
+                    "longitude": float(
+                        (station.get("coordinates") or {}).get("longitude")
+                    ),
+                    "pm25": value_ug_m3,
+                    "timestamp": observed_at,
+                    "distance_km": distance,
+                }
+
+        if best_reading is not None:
+            station_rows.append(best_reading)
+
+    if not station_rows:
         raise HTTPException(
             status_code=503,
-            detail="Pune PM2.5 historical dataset is unavailable."
+            detail=(
+                "No fresh PM2.5 readings with supported concentration units "
+                "were found at nearby OpenAQ stations within the last six hours."
+            ),
         )
 
-    try:
-        df = pd.read_csv(data_path)
-    except Exception as exc:
-        raise HTTPException(
-            status_code=500,
-            detail=f"Unable to read IDW dataset: {str(exc)}"
-        )
-
-    required_columns = [
-        "station", "latitude", "longitude", "timestamp", "pm25"
-    ]
-
-    if not all(column in df.columns for column in required_columns):
-        raise HTTPException(
-            status_code=500,
-            detail="IDW dataset is missing required columns."
-        )
-
-    # Convert readings into valid numeric values.
-    for column in ["latitude", "longitude", "pm25"]:
-        df[column] = pd.to_numeric(df[column], errors="coerce")
-
-    df["timestamp"] = pd.to_datetime(
-        df["timestamp"], utc=True, errors="coerce"
-    )
-
-    df = df.dropna(
-        subset=["station", "latitude", "longitude", "timestamp", "pm25"]
-    )
-
-    df = df[
-        (df["pm25"] >= 0)
-        & df["latitude"].between(-90, 90)
-        & df["longitude"].between(-180, 180)
-    ]
-
-    if df.empty:
-        raise HTTPException(
-            status_code=503,
-            detail="No valid Pune monitoring station readings found."
-        )
-
-    # Accept only observations from the previous six hours.
-    now = pd.Timestamp.now(tz="UTC")
-    cutoff = now - pd.Timedelta(hours=6)
-
-    df = df[
-        (df["timestamp"] >= cutoff)
-        & (df["timestamp"] <= now)
-    ]
-
-    if df.empty:
-        raise HTTPException(
-            status_code=503,
-            detail="No fresh PM2.5 readings available within the last six hours."
-        )
-
-    # Use only the newest reading from each monitoring station.
+    df = pd.DataFrame(station_rows)
     df = (
         df.sort_values("timestamp")
         .groupby("station", as_index=False)
@@ -1244,38 +1306,38 @@ def predict_spatial_pm25(request: IDWRequest):
         .reset_index(drop=True)
     )
 
-    station_count = df["station"].nunique()
-
+    station_count = int(df["station"].nunique())
     if station_count < 3:
         raise HTTPException(
             status_code=503,
-            detail=f"IDW requires at least 3 fresh stations. Found: {station_count}."
+            detail=(
+                "IDW requires at least 3 distinct fresh nearby stations with "
+                f"PM2.5 readings in µg/m³. Found: {station_count}."
+            ),
         )
 
     estimated_pm25 = idw_interpolation(
         df,
         request.latitude,
         request.longitude,
-        power=2
+        power=2,
     )
-
     if not math.isfinite(estimated_pm25):
         raise HTTPException(
             status_code=500,
-            detail="IDW calculation returned an invalid result."
+            detail="IDW calculation returned an invalid result.",
         )
 
     latest_timestamp = df["timestamp"].max()
-    data_age_hours = (
-        now - latest_timestamp
-    ).total_seconds() / 3600
-
+    data_age_hours = (now - latest_timestamp).total_seconds() / 3600
     stations_used = [
         {
             "station": str(row["station"]),
             "latitude": float(row["latitude"]),
             "longitude": float(row["longitude"]),
+            "distance_km": round(float(row["distance_km"]), 2),
             "pm25": round(float(row["pm25"]), 2),
+            "units": "µg/m³",
             "observed_at": row["timestamp"].isoformat(),
             "age_hours": round(
                 (now - row["timestamp"]).total_seconds() / 3600, 2
@@ -1285,29 +1347,141 @@ def predict_spatial_pm25(request: IDWRequest):
     ]
 
     return {
-        "source": "pune_pm25_historical_csv",
+        "source": "OpenAQ nearby monitoring stations",
         "latitude": request.latitude,
         "longitude": request.longitude,
         "estimated_pm25": round(float(estimated_pm25), 2),
         "units": "µg/m³",
-        "station_count": int(station_count),
+        "station_count": station_count,
         "readings_used": int(len(df)),
         "data_timestamp": latest_timestamp.isoformat(),
         "data_age_hours": round(data_age_hours, 2),
         "freshness_window_hours": 6,
         "stations_used": stations_used,
-        "is_live": False,
+        "is_live": True,
         "note": (
-            "IDW estimate based on the latest reading from each fresh "
-            "Pune monitoring station. The estimate is not a direct "
-            "measurement or official AQI."
-        )
+            "IDW estimate from the latest fresh nearby OpenAQ PM2.5 station "
+            "readings with supported units. It is a spatial estimate, not a "
+            "direct measurement or official AQI."
+        ),
     }
 
 
+class KrigingRequest(BaseModel):
+    latitude: float = Field(ge=-90, le=90)
+    longitude: float = Field(ge=-180, le=180)
 
 
-        
+@app.post("/api/spatial/kriging")
+def predict_spatial_pm25_kriging(request: KrigingRequest):
+    """Estimate PM2.5 with ordinary kriging from fresh nearby OpenAQ stations."""
+    import pandas as pd
+    from kriging_interpolation import ordinary_kriging
+
+    # Reuse the existing provider validation, unit normalization and six-hour
+    # freshness rules so IDW and kriging operate on the same verified inputs.
+    nearby = predict_spatial_pm25(
+        IDWRequest(latitude=request.latitude, longitude=request.longitude)
+    )
+    stations = nearby.get("stations_used", [])
+    if len(stations) < 4:
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "Ordinary kriging requires at least 4 distinct fresh nearby "
+                f"PM2.5 stations. Found: {len(stations)}."
+            ),
+        )
+
+    frame = pd.DataFrame(stations)
+    try:
+        estimate, variance = ordinary_kriging(
+            frame, request.latitude, request.longitude
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    if not math.isfinite(estimate) or not math.isfinite(variance):
+        raise HTTPException(
+            status_code=500,
+            detail="Kriging calculation returned an invalid result.",
+        )
+    if estimate < 0:
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                "Kriging returned a physically impossible negative PM2.5 "
+                "estimate. The current local variogram is not validated; use "
+                "the IDW estimate until Kriging passes held-out validation."
+            ),
+        )
+
+    return {
+        "source": "OpenAQ nearby monitoring stations",
+        "method": "ordinary_kriging",
+        "latitude": request.latitude,
+        "longitude": request.longitude,
+        "estimated_pm25": round(float(estimate), 2),
+        "kriging_variance": round(float(variance), 4),
+        "units": "µg/m³",
+        "station_count": len(stations),
+        "readings_used": len(stations),
+        "data_timestamp": nearby["data_timestamp"],
+        "data_age_hours": nearby["data_age_hours"],
+        "freshness_window_hours": nearby["freshness_window_hours"],
+        "stations_used": stations,
+        "is_live": True,
+        "note": (
+            "Ordinary-kriging spatial estimate from fresh nearby OpenAQ PM2.5 "
+            "readings. Variance is a model-based uncertainty measure, not a "
+            "validated prediction interval or official AQI."
+        ),
+    }
+
+
+@app.post("/api/spatial/kriging/validate")
+def validate_spatial_kriging(request: KrigingRequest):
+    """Run live leave-one-station-out validation and compare with IDW."""
+    import pandas as pd
+    from kriging_interpolation import leave_one_out_validation
+
+    nearby = predict_spatial_pm25(
+        IDWRequest(latitude=request.latitude, longitude=request.longitude)
+    )
+    stations = nearby.get("stations_used", [])
+    if len(stations) < 5:
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "Live leave-one-out validation requires at least 5 distinct "
+                f"fresh nearby stations. Found: {len(stations)}."
+            ),
+        )
+    try:
+        report = leave_one_out_validation(
+            pd.DataFrame(stations), minimum_stations=5
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    report["source"] = "OpenAQ fresh nearby station readings"
+    report["units"] = "µg/m³"
+    report["data_timestamp"] = nearby["data_timestamp"]
+    report["freshness_window_hours"] = nearby["freshness_window_hours"]
+    report["stations_used"] = stations
+    report["kriging_usable"] = (
+        report["negative_prediction_count"] == 0
+        and report["kriging"]["mae"] < report["idw_baseline"]["mae"]
+    )
+    report["interpretation"] = (
+        "Local leave-one-station-out validation. Kriging is marked usable "
+        "only when it produces no negative PM2.5 predictions and its MAE is "
+        "lower than the IDW baseline. This small-area sample is not a "
+        "universal accuracy guarantee."
+    )
+    return report
+
+
 _GRU_ASSETS = None
 
 
@@ -1489,7 +1663,7 @@ def forecast_pm25_gru(request: GRUForecastRequest):
 def forecast_pm25_gru_24h_automatic():
     from datetime import datetime, timezone
 
-    # Reuse the working InfluxDB preview endpoint.
+    # Read from one explicitly configured station; never silently fall back to Delhi.
     preview = preview_gru_24h_input()
     rows = preview.get("readings", [])
 
@@ -1548,6 +1722,19 @@ def forecast_pm25_gru_24h_automatic():
             )
         )
 
+    # Reject old data even if it contains 24 consecutive historical rows.
+    latest_age_hours = (
+        datetime.now(timezone.utc) - sorted_readings[-1][0]
+    ).total_seconds() / 3600
+    if latest_age_hours < 0 or latest_age_hours > 3:
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "Latest complete station reading is older than the 3-hour "
+                "freshness limit. Live GRU forecast is unavailable."
+            )
+        )
+
     # Select the latest 24 complete hourly readings.
     latest_24 = sorted_readings[-24:]
 
@@ -1580,8 +1767,8 @@ def forecast_pm25_gru_24h_automatic():
     result = forecast_pm25_gru_24h(request)
 
     result["source"] = "influxdb_multi_horizon_gru"
-    result["is_live"] = False
-    result["station"] = "R K Puram, Delhi - DPCC"
+    result["is_live"] = True
+    result["station"] = preview["station"]
 
     result["input_period"] = {
         "readings_used": 24,
@@ -1589,10 +1776,11 @@ def forecast_pm25_gru_24h_automatic():
         "end_timestamp": latest_24[-1][0].isoformat(),
     }
 
+    result["latest_data_age_hours"] = round(latest_age_hours, 2)
     result["unit_warning"] = (
-        "Confirm that the NO2 unit in the training dataset "
-        "matches the InfluxDB sensor unit (ppb) before "
-        "interpreting forecasts as reliable."
+        "InfluxDB station metadata identifies NO2 in ppb. Verify that the "
+        "GRU training CSV uses the same unit before interpreting this "
+        "forecast. Compare model metrics with the persistence baseline."
     )
 
     result["note"] = (
@@ -1732,56 +1920,109 @@ def get_readings(
         "readings": readings,
     }
 
-@app.get("/api/forecast/gru-24h/input-preview")
-def preview_gru_24h_input():
-    _url, _org, bucket, _token = influx_settings()
+# The committed GRU training CSV was prepared from this station's hourly
+# series. Do not apply this model to Pune or another station without retraining.
+GRU_TRAINING_STATION = "R K Puram, Delhi - DPCC"
 
-    pm25_sensor = "OpenAQ sensor 12234787"
-    pm10_sensor = "OpenAQ sensor 12234786"
-    no2_sensor = "OpenAQ sensor 12234784"
+
+@app.get("/api/forecast/gru-24h/input-preview")
+def preview_gru_24h_input(
+    location: str | None = Query(default=None, max_length=120)
+):
+    """Preview only the station used to build the committed GRU training data."""
+    requested_location = (location or "").strip()
+    # Keep inference tied to the station represented in the committed training
+    # dataset. An environment override must not silently change model provenance.
+    training_location = GRU_TRAINING_STATION
+
+    if requested_location and requested_location != training_location:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "This GRU model was trained for "
+                f"'{training_location}'. A different station requires a "
+                "station-specific retraining and evaluation."
+            ),
+        )
+
+    _url, _org, bucket, _token = influx_settings()
 
     flux = (
         f"from(bucket: {json.dumps(bucket)})"
         ' |> range(start: -30d)'
         ' |> filter(fn: (r) => r._measurement == "air_quality")'
+        f' |> filter(fn: (r) => r.location == {json.dumps(training_location)})'
         ' |> filter(fn: (r) => '
-        f'r.location == {json.dumps(pm25_sensor)} or '
-        f'r.location == {json.dumps(pm10_sensor)} or '
-        f'r.location == {json.dumps(no2_sensor)})'
-        ' |> filter(fn: (r) => '
-        'r._field == "pm25" or '
-        'r._field == "pm10" or '
-        'r._field == "no2")'
+        'r._field == "pm25" or r._field == "pm10" or r._field == "no2")'
         ' |> aggregateWindow(every: 1h, fn: mean, createEmpty: false)'
-        ' |> group(columns: [])'
+        ' |> group(columns: ["location"])'
         ' |> pivot(rowKey: ["_time"], columnKey: ["_field"], valueColumn: "_value")'
-        ' |> keep(columns: ["_time", "pm25", "pm10", "no2"])'
-        # Fetch the newest rows first, limit them, then return chronological order.
+        ' |> keep(columns: ["_time", "location", "pm25", "pm10", "no2"])'
         ' |> sort(columns: ["_time"], desc: true)'
         ' |> limit(n: 100)'
         ' |> sort(columns: ["_time"])'
     )
+    rows = parse_influx_csv(run_flux_query(flux))
 
-    raw_data = run_flux_query(flux)
-    rows = parse_influx_csv(raw_data)
-
-    preview = []
-
+    valid = []
     for row in rows:
-        item = {
-            "timestamp": row.get("_time"),
-            "pm25": row.get("pm25"),
-            "pm10": row.get("pm10"),
-            "no2": row.get("no2"),
-        }
-        preview.append(item)
+        try:
+            timestamp = datetime.fromisoformat(
+                str(row["_time"]).replace("Z", "+00:00")
+            )
+            if timestamp.tzinfo is None:
+                timestamp = timestamp.replace(tzinfo=timezone.utc)
+            values = [float(row[field]) for field in ("pm25", "pm10", "no2")]
+            if not all(math.isfinite(value) and value >= 0 for value in values):
+                continue
+            valid.append((timestamp.astimezone(timezone.utc), {
+                "timestamp": row["_time"],
+                "pm25": row["pm25"],
+                "pm10": row["pm10"],
+                "no2": row["no2"],
+            }))
+        except (KeyError, TypeError, ValueError):
+            continue
+
+    valid.sort(key=lambda pair: pair[0])
+    now = datetime.now(timezone.utc)
+    latest_age = (
+        (now - valid[-1][0]).total_seconds() / 3600 if valid else None
+    )
+
+    latest_consecutive = 0
+    if valid:
+        latest_consecutive = 1
+        for index in range(len(valid) - 1, 0, -1):
+            difference = (
+                valid[index][0] - valid[index - 1][0]
+            ).total_seconds()
+            if difference != 3600:
+                break
+            latest_consecutive += 1
+
+    is_ready = (
+        latest_consecutive >= 24
+        and latest_age is not None
+        and 0 <= latest_age <= 3
+    )
 
     return {
         "source": "influxdb",
-        "station": "R K Puram, Delhi - DPCC",
+        "station": training_location,
         "bucket": bucket,
-        "count": len(preview),
-        "readings": preview,
+        "count": len(valid),
+        "complete_readings": len(valid),
+        "latest_consecutive_hours": latest_consecutive,
+        "has_24_consecutive_fresh_hours": bool(is_ready),
+        "latest_data_age_hours": round(latest_age, 2) if latest_age is not None else None,
+        "readings": [row for _timestamp, row in valid[-100:]],
+        "selection_note": (
+            "Training station has 24 consecutive hourly readings and the latest is no older than 3 hours."
+            if is_ready else
+            f"GRU training station '{training_location}' does not yet have 24 consecutive fresh hourly readings. "
+            "The model will not use another station as a substitute."
+        ),
     }
 
 
@@ -1930,9 +2171,9 @@ def get_area_air_quality(
         for item in latest_response.get("results", []):
             sensor = sensor_by_id.get(item.get("sensorsId"), {})
             parameter = sensor.get("parameter") or {}
-            field = str(parameter.get("name") or "").lower()
+            field = str(parameter.get("name") or "").lower().strip()
             value = item.get("value")
-            if not field or not re.fullmatch(r"[a-z0-9_-]+", field) or value is None:
+            if not field or not re.fullmatch(r"[a-z0-9_.-]+", field) or value is None:
                 continue
             try:
                 numeric_value = float(value)
@@ -2035,16 +2276,31 @@ def get_route_air_quality(request: RouteAirRequest):
                 "datetime": utc_time,
             })
 
-            if observed_at is not None:
-                write_influx_point(
-                    "air_quality", field, numeric_value, station_label, observed_at
+            if field in {"pm25", "pm2.5", "pm2_5"} and observed_at is not None:
+                # Convert to the response's declared µg/m³ unit before comparing
+                # or summarizing route samples. Unsupported units are not usable.
+                unit = str(parameter.get("units") or "").lower().strip()
+                unit = (
+                    unit.replace("µ", "u")
+                    .replace("μ", "u")
+                    .replace("³", "3")
+                    .replace(" ", "")
                 )
+                if unit in {"ug/m3", "ugm-3"}:
+                    value_ug_m3 = numeric_value
+                    normalized_unit = "µg/m³"
+                elif unit in {"mg/m3", "mgm-3"}:
+                    value_ug_m3 = numeric_value * 1000.0
+                    normalized_unit = "µg/m³"
+                else:
+                    continue
 
-            if field in {"pm25", "pm2.5"} and observed_at is not None:
-                # Keep the newest PM2.5 observation if an API response contains duplicates.
+                # Keep the newest supported PM2.5 observation if the API
+                # response contains duplicates. Route lookup must not depend
+                # on InfluxDB being available; persistence is a separate action.
                 if pm25_observed_at is None or observed_at > pm25_observed_at:
-                    pm25 = numeric_value
-                    pm25_units = parameter.get("units")
+                    pm25 = value_ug_m3
+                    pm25_units = normalized_unit
                     pm25_observed_at = observed_at
 
         age_hours = None
@@ -2250,58 +2506,117 @@ def get_openaq_locations(
 @app.get("/api/openaq/historical")
 def get_openaq_historical(
     sensor_id: int = Query(ge=1),
-    datetime_from: str = Query(default="2026-11-16T00:00:00Z"),
-    datetime_to: str = Query(default="2026-11-23T23:59:59Z"),
+    datetime_from: str | None = Query(default=None),
+    datetime_to: str | None = Query(default=None),
     page: int = Query(default=1, ge=1),
     limit: int = Query(default=100, ge=1, le=1000),
 ):
-    """Get historical hourly measurements for one OpenAQ sensor."""
+    """Fetch historical sensor hours and store normalized canonical units."""
+    now = datetime.now(timezone.utc)
+    if datetime_from is None:
+        datetime_from = (now - timedelta(hours=48)).isoformat().replace("+00:00", "Z")
+    if datetime_to is None:
+        datetime_to = now.isoformat().replace("+00:00", "Z")
+
+    def parse_range(value: str) -> datetime:
+        try:
+            parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except (AttributeError, TypeError, ValueError) as exc:
+            raise HTTPException(status_code=422, detail="Date range must use ISO-8601 timestamps.") from exc
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=timezone.utc)
+        return parsed.astimezone(timezone.utc)
+
+    range_start = parse_range(datetime_from)
+    range_end = parse_range(datetime_to)
+    if range_start > range_end:
+        raise HTTPException(status_code=422, detail="datetime_from must be earlier than or equal to datetime_to.")
+
     response = openaq_get(
         f"sensors/{sensor_id}/hours",
         {
-            "datetime_from": datetime_from,
-            "datetime_to": datetime_to,
+            "datetime_from": range_start.isoformat().replace("+00:00", "Z"),
+            "datetime_to": range_end.isoformat().replace("+00:00", "Z"),
             "page": str(page),
             "limit": str(limit),
         },
     )
 
     results = response.get("results", [])
-    
     saved_count = 0
+    skipped_invalid = 0
 
     for item in results:
+        parameter = item.get("parameter") or {}
+        parameter_name = str(parameter.get("name") or "").strip().lower()
+        aliases = {
+            "pm2.5": "pm25", "pm2_5": "pm25",
+            "nitrogen dioxide": "no2",
+        }
+        field = aliases.get(parameter_name, parameter_name)
+        unit = parameter.get("units") or parameter.get("unit")
         value = item.get("value")
-        if value is None:
-            continue
 
         try:
             numeric_value = float(value)
         except (TypeError, ValueError):
+            skipped_invalid += 1
+            continue
+        if not math.isfinite(numeric_value) or numeric_value < 0:
+            skipped_invalid += 1
+            continue
+
+        normalized_unit = (
+            str(unit or "").strip().lower()
+            .replace("µ", "u").replace("μ", "u").replace("³", "3")
+            .replace(" ", "")
+        )
+        if field in {"pm25", "pm10"}:
+            if normalized_unit in {"ug/m3", "ugm-3"}:
+                pass
+            elif normalized_unit in {"mg/m3", "mgm-3"}:
+                numeric_value *= 1000.0
+            else:
+                skipped_invalid += 1
+                continue
+        elif field == "no2":
+            # Keep NO2 in ppb, matching the committed GRU training series.
+            if normalized_unit == "ppb":
+                pass
+            elif normalized_unit == "ppm":
+                numeric_value *= 1000.0
+            elif normalized_unit in {"ug/m3", "ugm-3"}:
+                numeric_value *= 24.45 / 46.0055
+            elif normalized_unit in {"mg/m3", "mgm-3"}:
+                numeric_value *= 1000.0 * 24.45 / 46.0055
+            else:
+                skipped_invalid += 1
+                continue
+        else:
+            # Only canonical pollutants used by the model/AQI pipeline are stored here.
+            skipped_invalid += 1
             continue
 
         if not math.isfinite(numeric_value):
-            continue
-
-        parameter = item.get("parameter") or {}
-        field = str(parameter.get("name") or "").lower().strip()
-
-        if not re.fullmatch(r"[a-z0-9_-]+", field):
+            skipped_invalid += 1
             continue
 
         period = item.get("period") or {}
         datetime_info = period.get("datetimeTo") or period.get("datetimeFrom") or {}
         utc_time = datetime_info.get("utc")
-
-        observed_at = None
-        if utc_time:
-            try:
-                observed_at = datetime.fromisoformat(
-                    utc_time.replace("Z", "+00:00")
-                )
-            except ValueError:
-                continue
-        else:
+        if not utc_time:
+            skipped_invalid += 1
+            continue
+        try:
+            observed_at = datetime.fromisoformat(utc_time.replace("Z", "+00:00"))
+        except (AttributeError, TypeError, ValueError):
+            skipped_invalid += 1
+            continue
+        if observed_at.tzinfo is None:
+            observed_at = observed_at.replace(tzinfo=timezone.utc)
+        observed_at = observed_at.astimezone(timezone.utc)
+        if observed_at < range_start or observed_at > range_end:
+            skipped_invalid += 1
             continue
 
         write_influx_point(
@@ -2311,7 +2626,6 @@ def get_openaq_historical(
             f"OpenAQ sensor {sensor_id}",
             observed_at,
         )
-
         saved_count += 1
 
     return {
@@ -2319,6 +2633,8 @@ def get_openaq_historical(
         "sensor_id": sensor_id,
         "count": len(results),
         "saved_to_influxdb": saved_count,
+        "skipped_invalid_or_unsupported": skipped_invalid,
+        "storage_units": {"pm25": "µg/m³", "pm10": "µg/m³", "no2": "ppb"},
         "meta": response.get("meta"),
         "results": results,
     }
@@ -2510,20 +2826,43 @@ def get_station_aqi(
     pm10_sensor_id: int = Query(default=12234786, ge=1),
     no2_sensor_id: int = Query(default=12234784, ge=1),
 ):
-    """Calculate a cautious 24-hour CPCB-style AQI from hourly sensor data."""
+    """Calculate AQI only from verified pollutant sensors at one station."""
     _url, _org, bucket, _token = influx_settings()
+    sensor_file = Path(__file__).resolve().parent / "working_sensors.json"
+    try:
+        with open(sensor_file, "r", encoding="utf-8") as handle:
+            inventory = json.load(handle)
+    except (OSError, json.JSONDecodeError) as exc:
+        raise HTTPException(status_code=503, detail="OpenAQ sensor inventory is unavailable; AQI provenance cannot be verified.") from exc
 
-    sensor_specs = [
-        ("pm25", pm25_sensor_id, "ug/m3"),
-        ("pm10", pm10_sensor_id, "ug/m3"),
-        ("no2", no2_sensor_id, "ppb"),
-    ]
+    by_id = {
+        int(item["sensor_id"]): item
+        for item in inventory
+        if isinstance(item, dict) and str(item.get("sensor_id", "")).isdigit()
+    }
+    requested = [("pm25", pm25_sensor_id), ("pm10", pm10_sensor_id), ("no2", no2_sensor_id)]
+    resolved = []
+    aliases = {"pm2.5": "pm25", "pm2_5": "pm25", "nitrogen dioxide": "no2"}
+    for expected, sensor_id in requested:
+        metadata = by_id.get(sensor_id)
+        if metadata is None:
+            raise HTTPException(status_code=422, detail=f"Sensor {sensor_id} is not in the verified OpenAQ sensor inventory.")
+        raw_parameter = str(metadata.get("parameter") or "").strip().lower()
+        actual = aliases.get(raw_parameter, raw_parameter)
+        if actual != expected:
+            raise HTTPException(status_code=422, detail=f"Sensor {sensor_id} measures {actual}, not {expected}.")
+        station = str(metadata.get("station") or "").strip()
+        if not station:
+            raise HTTPException(status_code=422, detail=f"Sensor {sensor_id} has no station name in the inventory.")
+        resolved.append((expected, sensor_id, station, metadata.get("units")))
 
-    pollutant_results = {}
-    sub_indices = {}
+    if len({item[2] for item in resolved}) != 1:
+        raise HTTPException(status_code=422, detail="All AQI pollutant sensors must belong to the same monitoring station.")
+    station_name = resolved[0][2]
+
+    pollutant_results, sub_indices = {}, {}
     minimum_samples = 16
-
-    for pollutant, sensor_id, unit in sensor_specs:
+    for pollutant, sensor_id, _station, source_unit in resolved:
         sensor_location = f"OpenAQ sensor {sensor_id}"
         flux = (
             f"from(bucket: {json.dumps(bucket)})"
@@ -2534,43 +2873,32 @@ def get_station_aqi(
             ' |> sort(columns: ["_time"])'
             " |> limit(n: 100)"
         )
-
         rows = parse_influx_csv(run_flux_query(flux))
-        values = []
-        timestamps = []
+        values, timestamps = [], []
         for row in rows:
-            raw_value = row.get("_value")
-            if raw_value in (None, ""):
+            raw = row.get("_value")
+            if raw in (None, ""):
                 continue
             try:
-                value = float(raw_value)
+                value = float(raw)
             except (TypeError, ValueError):
                 continue
             if not math.isfinite(value) or value < 0:
                 continue
             values.append(value)
             if row.get("_time"):
-                timestamps.append(row.get("_time"))
-
-        sample_count = len(values)
-        average = sum(values) / sample_count if sample_count else None
-        converted = (
-            convert_to_cpcb_units(pollutant, average, unit)
-            if average is not None
-            else None
-        )
-        sub_index = (
-            calculate_sub_index(pollutant, converted)
-            if converted is not None and sample_count >= minimum_samples
-            else None
-        )
-
+                timestamps.append(row["_time"])
+        count = len(values)
+        average = sum(values) / count if count else None
+        converted = convert_to_cpcb_units(pollutant, average, source_unit) if average is not None else None
+        sub_index = calculate_sub_index(pollutant, converted) if converted is not None and count >= minimum_samples else None
         pollutant_results[pollutant] = {
             "sensor_id": sensor_id,
-            "source_unit": unit,
+            "station": station_name,
+            "source_unit": source_unit,
             "average_24h": round(average, 3) if average is not None else None,
             "cpcb_unit_concentration": round(converted, 3) if converted is not None else None,
-            "sample_count": sample_count,
+            "sample_count": count,
             "required_samples": minimum_samples,
             "sub_index": sub_index,
             "latest_observation": max(timestamps) if timestamps else None,
@@ -2580,14 +2908,10 @@ def get_station_aqi(
     overall = calculate_overall_aqi(sub_indices)
     return {
         "source": "InfluxDB historical OpenAQ data",
-        "station": "R K Puram, Delhi - DPCC",
+        "station": station_name,
         "averaging_period": "24 hours",
         "minimum_valid_hourly_samples_per_pollutant": minimum_samples,
         "aqi": overall,
         "pollutants": pollutant_results,
-        "message": (
-            None
-            if overall is not None
-            else "Insufficient valid hourly data for all three pollutants in the last 24 hours. AQI was not calculated."
-        ),
+        "message": None if overall is not None else "Insufficient valid hourly data for all three pollutants in the last 24 hours. AQI was not calculated.",
     }

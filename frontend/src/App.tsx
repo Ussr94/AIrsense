@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import MapCanvas, { type MapRoute, type MapStation } from './MapCanvas'
+import AQIHistoryForecast from './AQIHistoryForecast'
 import './App.css'
 import './AppEnhancements.css'
 import './AppRedesign.css'
 import './AppWeather.css'
 
-const API = 'http://127.0.0.1:8001'
+const API = (import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8001').replace(/\/+$/, '')
 
 type ApiState = 'checking' | 'online' | 'offline'
 type Coordinates = { latitude: number; longitude: number }
@@ -415,9 +416,8 @@ const lastMapCenterRef = useRef<Coordinates | null>(null)
         setLocation(`Live location: ${coordinateLabel}`)
         setLocationInput(coordinateLabel)
         setGpsStatus('active')
-        setGpsMessage(
-          `GPS active · Accuracy approximately ${Math.round(point.accuracy)} metres`,
-        )
+        // Keep successful GPS status out of the dashboard cards; errors remain visible. 
+        setGpsMessage('')
 
         // Refresh OpenAQ on the first fix, then only after 500 m movement
         // and at least 60 seconds since the previous automatic refresh.
@@ -726,23 +726,25 @@ const lastMapCenterRef = useRef<Coordinates | null>(null)
 
   async function loadForecast() {
     setForecastLoading(true)
-    setForecastMessage('Generating GRU forecast...')
+    setForecastData(null)
+    setForecastMessage('Checking station data and generating GRU forecast...')
     try {
-      const forecastParams = new URLSearchParams({
-        station: 'Mhada Colony, Pune - IITM',
-        demo: 'true',
-      })
-      const response = await fetch(
-        `${API}/api/forecast/gru-24h/automatic?${forecastParams.toString()}`,
-      )
-      const body = await response.json()
-      if (!response.ok) throw new Error(body.detail || 'Could not load forecast.')
-      if (!Array.isArray(body.forecast) || !body.forecast.length) {
-        throw new Error('Forecast data is empty.')
+      const response = await fetch(`${API}/api/forecast/gru-24h/automatic`)
+      const body = await response.json().catch(() => ({}))
+      if (!response.ok) {
+        throw new Error(
+          typeof body.detail === 'string'
+            ? body.detail
+            : 'Forecast request failed (HTTP ' + response.status + ').',
+        )
+      }
+      if (!Array.isArray(body.forecast) || body.forecast.length !== 8) {
+        throw new Error('The GRU service returned an incomplete forecast.')
       }
       setForecastData(body)
-      setForecastMessage('Forecast loaded.')
+      setForecastMessage('Forecast loaded. Check the data-quality warning before interpreting it.')
     } catch (error) {
+      setForecastData(null)
       setForecastMessage(error instanceof Error ? error.message : 'Forecast unavailable.')
     } finally {
       setForecastLoading(false)
@@ -1283,7 +1285,24 @@ const lastMapCenterRef = useRef<Coordinates | null>(null)
 
 
 
+{activeSection === 'overview' && coordinates && (
+          <AQIHistoryForecast
+            latitude={coordinates.latitude}
+            longitude={coordinates.longitude}
+            location={location}
+          />
+)}
+
 {activeSection === 'trends' && (
+          <>
+          {coordinates && (
+            <AQIHistoryForecast
+              latitude={coordinates.latitude}
+              longitude={coordinates.longitude}
+              location={location}
+            />
+          )}
+
           <section className="panel trend-panel" id="trends">
             <div className="panel-heading">
               <div>
@@ -1320,6 +1339,7 @@ const lastMapCenterRef = useRef<Coordinates | null>(null)
               Historical values are retrieved from InfluxDB. Sensor collection frequency may vary.
             </p>
           </section>
+          </>
 )}
 
 {activeSection === 'forecast' && (
@@ -1327,10 +1347,13 @@ const lastMapCenterRef = useRef<Coordinates | null>(null)
             <div className="panel-heading">
               <div>
                 <p className="eyebrow">GRU PREDICTION MODEL</p>
-                <h2>PM2.5 forecast · 24 hours</h2>
+                <h2>Delhi PM2.5 forecast · 3–24 hours</h2>
+                <p className="chart-footnote">
+                  GRU training station: R K Puram, Delhi – DPCC. This forecast uses Delhi station data only; it is separate from the selected city’s local air-quality readings.
+                </p>
               </div>
               <button className="button button-dark" onClick={loadForecast} disabled={forecastLoading}>
-                {forecastLoading ? 'Generating...' : 'Load historical GRU demo'}
+                {forecastLoading ? 'Generating...' : 'Load GRU forecast'}
               </button>
             </div>
             {forecastData && (
@@ -1385,6 +1408,11 @@ const lastMapCenterRef = useRef<Coordinates | null>(null)
                     <strong>{forecastData.forecast.length} prediction points</strong>
                   </div>
                 </div>
+                {forecastData.unit_warning && (
+                  <p className="chart-footnote">
+                    Data quality warning: {forecastData.unit_warning}
+                  </p>
+                )}
                 <p className="chart-footnote">
                   Predicted PM2.5 in {forecastData.units}. This output is a model demonstration, not a live measurement or official AQI prediction.
                 </p>
