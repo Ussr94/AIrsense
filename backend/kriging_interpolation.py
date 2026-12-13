@@ -145,21 +145,45 @@ def leave_one_out_validation(df, minimum_stations=5):
         )
         observed = float(held_out["pm25"])
         error = predicted - observed
+        # Compare against IDW on the exact same held-out fold.
+        dx = (training["longitude"].to_numpy(dtype=float) - float(held_out["longitude"])) * 111.195 * math.cos(math.radians(float(held_out["latitude"])))
+        dy = (training["latitude"].to_numpy(dtype=float) - float(held_out["latitude"])) * 111.195
+        distances = np.sqrt(dx * dx + dy * dy)
+        exact = np.flatnonzero(distances < 1e-9)
+        if len(exact):
+            idw_predicted = float(training.iloc[int(exact[0])]["pm25"])
+        else:
+            weights = 1.0 / np.maximum(distances, 1e-6) ** 2
+            idw_predicted = float(np.dot(weights, training["pm25"].to_numpy(dtype=float)) / np.sum(weights))
         rows.append({
             "station": str(held_out.get("station", f"station_{index + 1}")),
             "observed_pm25": observed,
-            "predicted_pm25": float(predicted),
-            "error": float(error),
-            "absolute_error": abs(float(error)),
+            "kriging_predicted_pm25": float(predicted),
+            "kriging_error": float(error),
+            "idw_predicted_pm25": idw_predicted,
+            "idw_error": idw_predicted - observed,
             "kriging_variance": float(variance),
         })
 
-    errors = np.asarray([row["error"] for row in rows], dtype=float)
+    errors = np.asarray([row["kriging_error"] for row in rows], dtype=float)
+    idw_errors = np.asarray([row["idw_error"] for row in rows], dtype=float)
+    mae = float(np.mean(np.abs(errors)))
+    idw_mae = float(np.mean(np.abs(idw_errors)))
     return {
         "validation_method": "leave_one_station_out",
         "station_count": len(rows),
-        "mae": float(np.mean(np.abs(errors))),
-        "rmse": float(np.sqrt(np.mean(errors ** 2))),
-        "bias": float(np.mean(errors)),
+        "kriging": {
+            "mae": mae,
+            "rmse": float(np.sqrt(np.mean(errors ** 2))),
+            "bias": float(np.mean(errors)),
+        },
+        "idw_baseline": {
+            "mae": idw_mae,
+            "rmse": float(np.sqrt(np.mean(idw_errors ** 2))),
+            "bias": float(np.mean(idw_errors)),
+        },
+        "mae_improvement_vs_idw_pct": (
+            float((idw_mae - mae) / idw_mae * 100.0) if idw_mae > 0 else None
+        ),
         "results": rows,
     }
