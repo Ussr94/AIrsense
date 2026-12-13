@@ -1330,7 +1330,7 @@ const lastMapCenterRef = useRef<Coordinates | null>(null)
                 <h2>PM2.5 forecast · 24 hours</h2>
               </div>
               <button className="button button-dark" onClick={loadForecast} disabled={forecastLoading}>
-                {forecastLoading ? 'Generating...' : 'Load historical GRU demo'}
+                {forecastLoading ? 'Generating...' : 'Load GRU forecast'}
               </button>
             </div>
             {forecastData && (
