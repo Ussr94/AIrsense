@@ -52,6 +52,7 @@ export default function AQIHistoryForecast({ latitude, longitude, location }: Pr
   const [days, setDays] = useState<DaySummary[]>([])
   const [loading, setLoading] = useState(false)
   const [message, setMessage] = useState('')
+  const [refreshKey, setRefreshKey] = useState(0)
 
   useEffect(() => {
     if (latitude === null || longitude === null) {
@@ -129,7 +130,7 @@ export default function AQIHistoryForecast({ latitude, longitude, location }: Pr
     }
     void load()
     return () => controller.abort()
-  }, [latitude, longitude])
+  }, [latitude, longitude, refreshKey])
 
   const history = useMemo(() => days.filter((day) => day.kind === 'history'), [days])
   const current = useMemo(() => days.filter((day) => day.kind === 'today'), [days])
@@ -143,13 +144,8 @@ export default function AQIHistoryForecast({ latitude, longitude, location }: Pr
           <h2>Past 2 days · Today · Next 2 days</h2>
           <p className="chart-footnote">{location} · PM2.5 daily average and estimated CPCB sub-index</p>
         </div>
-        <button className="button button-outline" type="button" onClick={() => {
-          if (latitude !== null && longitude !== null) {
-            setDays([])
-            setMessage('Refresh the page to reload the latest data.')
-          }
-        }} disabled={loading || latitude === null || longitude === null}>
-          {loading ? 'Loading…' : 'Updated by location'}
+        <button className="button button-outline" type="button" onClick={() => setRefreshKey((key) => key + 1)} disabled={loading || latitude === null || longitude === null}>
+          {loading ? 'Loading…' : 'Refresh'}
         </button>
       </div>
 
