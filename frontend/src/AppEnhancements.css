@@ -335,6 +335,7 @@
 }
 
 .location-message {
+  position: static;
   margin: 10px 0 0;
   color: #64766d;
   font-size: 13px;
