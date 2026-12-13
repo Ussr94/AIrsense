@@ -1,0 +1,39 @@
+name: GRU candidate experiment
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  train-and-evaluate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - name: Install GRU experiment dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "numpy<2.2" "pandas>=2.2,<4" "scikit-learn>=1.5" "joblib>=1.4" "tensorflow>=2.20,<3"
+      - name: Run leakage-aware experiment
+        run: python experiment_gru.py
+      - name: Upload experiment report and candidate artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: airsense-gru-experiment
+          path: |
+            backend/Data/gru_experiment/
+            backend/models/*candidate*
+          if-no-files-found: warn
