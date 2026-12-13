@@ -1166,72 +1166,130 @@ def predict_spatial_pm25(request: IDWRequest):
     """Estimate PM2.5 from fresh nearby OpenAQ monitoring stations."""
     import pandas as pd
 
-    # Reuse the same live nearby-station source as the area air-quality view.
-    # No historical/static CSV is treated as current monitoring data.
-    area_data = get_area_air_quality(
-        latitude=request.latitude,
-        longitude=request.longitude,
-        radius=25000,
+    # Query OpenAQ directly. Do not depend on the area endpoint, which also
+    # writes measurements to InfluxDB as a side effect.
+    locations_response = openaq_get(
+        "locations",
+        {
+            "coordinates": f"{request.latitude:.4f},{request.longitude:.4f}",
+            "radius": "25000",
+            "limit": "100",
+            "page": "1",
+        },
     )
 
-    now = datetime.now(timezone.utc)
-    cutoff = now.timestamp() - 6 * 60 * 60
-    rows = []
+    candidates = []
+    for station in locations_response.get("results", []):
+        coordinates = station.get("coordinates") or {}
+        try:
+            station_lat = float(coordinates.get("latitude"))
+            station_lon = float(coordinates.get("longitude"))
+        except (TypeError, ValueError):
+            continue
+        distance = haversine_km(
+            request.latitude, request.longitude, station_lat, station_lon
+        )
+        candidates.append((distance, station))
 
-    for station in area_data.get("stations", []):
-        latitude = station.get("latitude")
-        longitude = station.get("longitude")
-        if latitude is None or longitude is None:
+    candidates.sort(key=lambda item: item[0])
+    now = datetime.now(timezone.utc)
+    freshness_limit = 6 * 60 * 60
+    station_rows = []
+
+    # Check a reasonable number of the nearest stations so stale/no-PM2.5
+    # locations do not prevent using other nearby valid monitors.
+    for distance, station in candidates[:15]:
+        station_id = station.get("id")
+        if station_id is None:
             continue
 
-        latest_pm25 = None
-        for reading in station.get("readings", []):
-            parameter = str(reading.get("parameter") or "").lower().strip()
-            if parameter not in {"pm25", "pm2.5", "pm2_5"}:
+        sensors = station.get("sensors") or []
+        if not sensors:
+            sensor_response = openaq_get(
+                f"locations/{station_id}/sensors",
+                {"limit": "100", "page": "1"},
+            )
+            sensors = sensor_response.get("results", [])
+        sensor_by_id = {sensor.get("id"): sensor for sensor in sensors}
+
+        latest_response = openaq_get(
+            f"locations/{station_id}/latest",
+            {"limit": "100", "page": "1"},
+        )
+
+        station_name = (
+            station.get("name")
+            or station.get("locality")
+            or f"OpenAQ station {station_id}"
+        )
+        best_reading = None
+
+        for item in latest_response.get("results", []):
+            sensor = sensor_by_id.get(item.get("sensorsId"), {})
+            parameter = sensor.get("parameter") or {}
+            parameter_name = str(parameter.get("name") or "").lower().strip()
+            if parameter_name not in {"pm25", "pm2.5", "pm2_5"}:
                 continue
 
-            observed_text = reading.get("datetime")
-            if not observed_text:
+            try:
+                value = float(item.get("value"))
+            except (TypeError, ValueError):
+                continue
+            if not math.isfinite(value) or value < 0:
+                continue
+
+            utc_text = (item.get("datetime") or {}).get("utc")
+            if not utc_text:
                 continue
             try:
                 observed_at = datetime.fromisoformat(
-                    observed_text.replace("Z", "+00:00")
+                    utc_text.replace("Z", "+00:00")
                 )
                 if observed_at.tzinfo is None:
                     observed_at = observed_at.replace(tzinfo=timezone.utc)
                 observed_at = observed_at.astimezone(timezone.utc)
-                value = float(reading.get("value"))
-            except (TypeError, ValueError):
+            except ValueError:
                 continue
 
-            if not math.isfinite(value) or value < 0:
-                continue
-            if not (cutoff <= observed_at.timestamp() <= now.timestamp()):
+            age_seconds = (now - observed_at).total_seconds()
+            if age_seconds < 0 or age_seconds > freshness_limit:
                 continue
 
-            unit = str(reading.get("units") or "").lower().replace("µ", "u").replace("μ", "u")
-            unit = unit.replace("³", "3").replace(" ", "")
+            unit = (
+                str(parameter.get("units") or "")
+                .lower()
+                .strip()
+                .replace("µ", "u")
+                .replace("μ", "u")
+                .replace("³", "3")
+                .replace(" ", "")
+            )
             if unit in {"ug/m3", "ugm-3"}:
                 value_ug_m3 = value
             elif unit in {"mg/m3", "mgm-3"}:
                 value_ug_m3 = value * 1000.0
             else:
-                # Never mix unsupported or ambiguous concentration units.
+                # Do not silently treat unsupported units as µg/m³.
                 continue
 
-            if latest_pm25 is None or observed_at > latest_pm25["timestamp"]:
-                latest_pm25 = {
-                    "station": station.get("station") or "Unknown station",
-                    "latitude": float(latitude),
-                    "longitude": float(longitude),
+            if best_reading is None or observed_at > best_reading["timestamp"]:
+                best_reading = {
+                    "station": station_name,
+                    "latitude": float(
+                        (station.get("coordinates") or {}).get("latitude")
+                    ),
+                    "longitude": float(
+                        (station.get("coordinates") or {}).get("longitude")
+                    ),
                     "pm25": value_ug_m3,
                     "timestamp": observed_at,
+                    "distance_km": distance,
                 }
 
-        if latest_pm25 is not None:
-            rows.append(latest_pm25)
+        if best_reading is not None:
+            station_rows.append(best_reading)
 
-    if not rows:
+    if not station_rows:
         raise HTTPException(
             status_code=503,
             detail=(
@@ -1240,7 +1298,7 @@ def predict_spatial_pm25(request: IDWRequest):
             ),
         )
 
-    df = pd.DataFrame(rows)
+    df = pd.DataFrame(station_rows)
     df = (
         df.sort_values("timestamp")
         .groupby("station", as_index=False)
@@ -1277,6 +1335,7 @@ def predict_spatial_pm25(request: IDWRequest):
             "station": str(row["station"]),
             "latitude": float(row["latitude"]),
             "longitude": float(row["longitude"]),
+            "distance_km": round(float(row["distance_km"]), 2),
             "pm25": round(float(row["pm25"]), 2),
             "units": "µg/m³",
             "observed_at": row["timestamp"].isoformat(),
