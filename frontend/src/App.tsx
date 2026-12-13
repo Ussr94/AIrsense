@@ -1348,7 +1348,10 @@ const lastMapCenterRef = useRef<Coordinates | null>(null)
             <div className="panel-heading">
               <div>
                 <p className="eyebrow">GRU PREDICTION MODEL</p>
-                <h2>PM2.5 forecast · 24 hours</h2>
+                <h2>Delhi PM2.5 forecast · 3–24 hours</h2>
+                <p className="chart-footnote">
+                  GRU training station: R K Puram, Delhi – DPCC. This forecast uses Delhi station data only; it is separate from the selected city’s local air-quality readings.
+                </p>
               </div>
               <button className="button button-dark" onClick={loadForecast} disabled={forecastLoading}>
                 {forecastLoading ? 'Generating...' : 'Load GRU forecast'}
