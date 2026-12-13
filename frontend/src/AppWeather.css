@@ -55,3 +55,17 @@
 .dark-theme .weather-metric-tabs button.active { color:#192c46; }
 @media(max-width:900px) { .weather-current-grid { grid-template-columns:1fr; } .weather-hourly-list { grid-template-columns:1fr; } }
 @media(max-width:620px) { .weather-toolbar { align-items:flex-start; flex-direction:column; padding:19px; } .weather-toolbar-actions { width:100%; } .weather-toolbar-actions button { flex:1; } .weather-city-strip { flex-wrap:nowrap; overflow-x:auto; } .weather-city-strip strong { flex:0 0 auto; } .weather-city-strip button { flex:0 0 auto; } .weather-current-card { padding:20px; } .weather-sun { right:20px; font-size:52px; } .weather-current-stats { gap:17px; } .weather-panel-heading { flex-direction:column; } .weather-panel-heading select { max-width:none; width:100%; } .weather-hourly-list article { grid-template-columns:.7fr 1.2fr .5fr .6fr; } .weather-hourly-list article span:nth-last-child(-n+2) { display:none; } }
+
+
+/* Air-quality history and forecast timeline */
+.aqi-history-panel { margin: 0 0 22px; }
+.aqi-day-groups { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:14px; margin-top:18px; }
+.aqi-day-group { min-width:0; }
+.aqi-day-group h3 { margin:0 0 10px; color:var(--as-ink); font-size:14px; }
+.aqi-day-card { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:13px; margin-bottom:9px; border:1px solid var(--as-border); border-radius:12px; background:var(--as-surface); }
+.aqi-day-card > div:first-child { display:grid; gap:5px; min-width:0; }
+.aqi-day-card strong { color:var(--as-ink); font-size:14px; }
+.aqi-day-card span { color:var(--as-muted); font-size:12px; }
+.aqi-day-index { display:grid; text-align:right; flex:0 0 auto; }
+.aqi-day-index strong { font-size:22px; }
+@media(max-width:900px) { .aqi-day-groups { grid-template-columns:1fr; } }
