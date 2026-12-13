@@ -49,6 +49,21 @@ class TestOpenAQCollector(unittest.TestCase):
         self.assertEqual([write[1] for write in writes], ["pm25", "pm10"])
         self.assertEqual(writes[0][4], datetime.fromisoformat(observed.replace("Z", "+00:00")))
 
+    def test_normalizes_pm_mg_per_m3_to_micrograms(self):
+        result = collector.normalize_observation_value("pm25", "mg/m³", 0.025)
+        self.assertEqual(result[0], "pm25")
+        self.assertAlmostEqual(result[1], 25.0)
+
+    def test_normalizes_no2_mass_units_to_training_ppb(self):
+        result = collector.normalize_observation_value("no2", "µg/m³", 46.0055)
+        self.assertEqual(result[0], "no2")
+        self.assertAlmostEqual(result[1], 24.45)
+
+    def test_rejects_unknown_units_and_invalid_values(self):
+        self.assertIsNone(collector.normalize_observation_value("pm25", "ppm", 10))
+        self.assertIsNone(collector.normalize_observation_value("no2", "unknown", 10))
+        self.assertIsNone(collector.normalize_observation_value("pm10", "µg/m³", -1))
+
     def test_rejects_invalid_coordinates(self):
         with self.assertRaises(ValueError):
             collector.collect_once(100, 73.85)
