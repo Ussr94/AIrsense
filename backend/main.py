@@ -1930,9 +1930,9 @@ def get_area_air_quality(
         for item in latest_response.get("results", []):
             sensor = sensor_by_id.get(item.get("sensorsId"), {})
             parameter = sensor.get("parameter") or {}
-            field = str(parameter.get("name") or "").lower()
+            field = str(parameter.get("name") or "").lower().strip()
             value = item.get("value")
-            if not field or not re.fullmatch(r"[a-z0-9_-]+", field) or value is None:
+            if not field or not re.fullmatch(r"[a-z0-9_.-]+", field) or value is None:
                 continue
             try:
                 numeric_value = float(value)
