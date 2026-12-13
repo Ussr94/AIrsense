@@ -11,14 +11,8 @@ import json
 import os
 from pathlib import Path
 
-import joblib
 import numpy as np
 import pandas as pd
-import tensorflow as tf
-from sklearn.preprocessing import MinMaxScaler
-from tensorflow.keras import Sequential
-from tensorflow.keras.callbacks import EarlyStopping
-from tensorflow.keras.layers import Dense, Dropout, GRU, Input
 
 SEED = 42
 DATA_PATH = Path(__file__).resolve().parent / "Data" / "air_quality_hourly_with_gaps.csv"
@@ -31,8 +25,6 @@ MIN_TRAIN = 40
 MIN_VALIDATION = 10
 MIN_TEST = 10
 
-np.random.seed(SEED)
-tf.keras.utils.set_random_seed(SEED)
 
 
 def load_data(path: Path = DATA_PATH) -> pd.DataFrame:
@@ -104,6 +96,8 @@ def scale_x(values, scaler):
 
 
 def make_model(units: int, dropout: float):
+    from tensorflow.keras import Sequential
+    from tensorflow.keras.layers import Dense, Dropout, GRU, Input
     model = Sequential([
         Input(shape=(LOOKBACK, len(FEATURES))),
         GRU(units),
@@ -124,6 +118,12 @@ def metrics(actual, predicted):
 
 
 def main():
+    import joblib
+    import tensorflow as tf
+    from sklearn.preprocessing import MinMaxScaler
+
+    np.random.seed(SEED)
+    tf.keras.utils.set_random_seed(SEED)
     frame = load_data()
     if len(frame) < 200:
         raise RuntimeError("Too little chronological data for a defensible three-way experiment.")
