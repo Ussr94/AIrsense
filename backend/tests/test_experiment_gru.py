@@ -29,7 +29,7 @@ class TestGruExperimentData(unittest.TestCase):
         times = pd.date_range("2026-01-01", periods=160, freq="h", tz="UTC")
         frame = pd.DataFrame({
             "timestamp": times,
-            "pm25": range(100), "pm10": range(100), "no2": range(100),
+            "pm25": range(160), "pm10": range(160), "no2": range(160),
         })
         frame.loc[40, "pm25"] = float("nan")
         frame.loc[40, "pm10"] = float("nan")
