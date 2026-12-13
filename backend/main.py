@@ -1163,80 +1163,84 @@ class GRUForecastRequest(BaseModel):
 
 @app.post("/api/spatial/idw")
 def predict_spatial_pm25(request: IDWRequest):
-    """Estimate PM2.5 using recent readings from Pune monitoring stations."""
-
+    """Estimate PM2.5 from fresh nearby OpenAQ monitoring stations."""
     import pandas as pd
 
-    data_path = (
-        Path(__file__).resolve().parent
-        / "Data"
-        / "pune_pm25_historical.csv"
+    # Reuse the same live nearby-station source as the area air-quality view.
+    # No historical/static CSV is treated as current monitoring data.
+    area_data = get_area_air_quality(
+        latitude=request.latitude,
+        longitude=request.longitude,
+        radius=25000,
     )
 
-    if not data_path.is_file():
+    now = datetime.now(timezone.utc)
+    cutoff = now.timestamp() - 6 * 60 * 60
+    rows = []
+
+    for station in area_data.get("stations", []):
+        latitude = station.get("latitude")
+        longitude = station.get("longitude")
+        if latitude is None or longitude is None:
+            continue
+
+        latest_pm25 = None
+        for reading in station.get("readings", []):
+            parameter = str(reading.get("parameter") or "").lower().strip()
+            if parameter not in {"pm25", "pm2.5", "pm2_5"}:
+                continue
+
+            observed_text = reading.get("datetime")
+            if not observed_text:
+                continue
+            try:
+                observed_at = datetime.fromisoformat(
+                    observed_text.replace("Z", "+00:00")
+                )
+                if observed_at.tzinfo is None:
+                    observed_at = observed_at.replace(tzinfo=timezone.utc)
+                observed_at = observed_at.astimezone(timezone.utc)
+                value = float(reading.get("value"))
+            except (TypeError, ValueError):
+                continue
+
+            if not math.isfinite(value) or value < 0:
+                continue
+            if not (cutoff <= observed_at.timestamp() <= now.timestamp()):
+                continue
+
+            unit = str(reading.get("units") or "").lower().replace("µ", "u").replace("μ", "u")
+            unit = unit.replace("³", "3").replace(" ", "")
+            if unit in {"ug/m3", "ugm-3"}:
+                value_ug_m3 = value
+            elif unit in {"mg/m3", "mgm-3"}:
+                value_ug_m3 = value * 1000.0
+            else:
+                # Never mix unsupported or ambiguous concentration units.
+                continue
+
+            if latest_pm25 is None or observed_at > latest_pm25["timestamp"]:
+                latest_pm25 = {
+                    "station": station.get("station") or "Unknown station",
+                    "latitude": float(latitude),
+                    "longitude": float(longitude),
+                    "pm25": value_ug_m3,
+                    "timestamp": observed_at,
+                }
+
+        if latest_pm25 is not None:
+            rows.append(latest_pm25)
+
+    if not rows:
         raise HTTPException(
             status_code=503,
-            detail="Pune PM2.5 historical dataset is unavailable."
+            detail=(
+                "No fresh PM2.5 readings with supported concentration units "
+                "were found at nearby OpenAQ stations within the last six hours."
+            ),
         )
 
-    try:
-        df = pd.read_csv(data_path)
-    except Exception as exc:
-        raise HTTPException(
-            status_code=500,
-            detail=f"Unable to read IDW dataset: {str(exc)}"
-        )
-
-    required_columns = [
-        "station", "latitude", "longitude", "timestamp", "pm25"
-    ]
-
-    if not all(column in df.columns for column in required_columns):
-        raise HTTPException(
-            status_code=500,
-            detail="IDW dataset is missing required columns."
-        )
-
-    # Convert readings into valid numeric values.
-    for column in ["latitude", "longitude", "pm25"]:
-        df[column] = pd.to_numeric(df[column], errors="coerce")
-
-    df["timestamp"] = pd.to_datetime(
-        df["timestamp"], utc=True, errors="coerce"
-    )
-
-    df = df.dropna(
-        subset=["station", "latitude", "longitude", "timestamp", "pm25"]
-    )
-
-    df = df[
-        (df["pm25"] >= 0)
-        & df["latitude"].between(-90, 90)
-        & df["longitude"].between(-180, 180)
-    ]
-
-    if df.empty:
-        raise HTTPException(
-            status_code=503,
-            detail="No valid Pune monitoring station readings found."
-        )
-
-    # Accept only observations from the previous six hours.
-    now = pd.Timestamp.now(tz="UTC")
-    cutoff = now - pd.Timedelta(hours=6)
-
-    df = df[
-        (df["timestamp"] >= cutoff)
-        & (df["timestamp"] <= now)
-    ]
-
-    if df.empty:
-        raise HTTPException(
-            status_code=503,
-            detail="No fresh PM2.5 readings available within the last six hours."
-        )
-
-    # Use only the newest reading from each monitoring station.
+    df = pd.DataFrame(rows)
     df = (
         df.sort_values("timestamp")
         .groupby("station", as_index=False)
@@ -1244,38 +1248,37 @@ def predict_spatial_pm25(request: IDWRequest):
         .reset_index(drop=True)
     )
 
-    station_count = df["station"].nunique()
-
+    station_count = int(df["station"].nunique())
     if station_count < 3:
         raise HTTPException(
             status_code=503,
-            detail=f"IDW requires at least 3 fresh stations. Found: {station_count}."
+            detail=(
+                "IDW requires at least 3 distinct fresh nearby stations with "
+                f"PM2.5 readings in µg/m³. Found: {station_count}."
+            ),
         )
 
     estimated_pm25 = idw_interpolation(
         df,
         request.latitude,
         request.longitude,
-        power=2
+        power=2,
     )
-
     if not math.isfinite(estimated_pm25):
         raise HTTPException(
             status_code=500,
-            detail="IDW calculation returned an invalid result."
+            detail="IDW calculation returned an invalid result.",
         )
 
     latest_timestamp = df["timestamp"].max()
-    data_age_hours = (
-        now - latest_timestamp
-    ).total_seconds() / 3600
-
+    data_age_hours = (now - latest_timestamp).total_seconds() / 3600
     stations_used = [
         {
             "station": str(row["station"]),
             "latitude": float(row["latitude"]),
             "longitude": float(row["longitude"]),
             "pm25": round(float(row["pm25"]), 2),
+            "units": "µg/m³",
             "observed_at": row["timestamp"].isoformat(),
             "age_hours": round(
                 (now - row["timestamp"]).total_seconds() / 3600, 2
@@ -1285,29 +1288,26 @@ def predict_spatial_pm25(request: IDWRequest):
     ]
 
     return {
-        "source": "pune_pm25_historical_csv",
+        "source": "OpenAQ nearby monitoring stations",
         "latitude": request.latitude,
         "longitude": request.longitude,
         "estimated_pm25": round(float(estimated_pm25), 2),
         "units": "µg/m³",
-        "station_count": int(station_count),
+        "station_count": station_count,
         "readings_used": int(len(df)),
         "data_timestamp": latest_timestamp.isoformat(),
         "data_age_hours": round(data_age_hours, 2),
         "freshness_window_hours": 6,
         "stations_used": stations_used,
-        "is_live": False,
+        "is_live": True,
         "note": (
-            "IDW estimate based on the latest reading from each fresh "
-            "Pune monitoring station. The estimate is not a direct "
-            "measurement or official AQI."
-        )
+            "IDW estimate from the latest fresh nearby OpenAQ PM2.5 station "
+            "readings with supported units. It is a spatial estimate, not a "
+            "direct measurement or official AQI."
+        ),
     }
 
 
-
-
-        
 _GRU_ASSETS = None
 
 
