@@ -1815,10 +1815,10 @@ def preview_gru_24h_input(
     location: str | None = Query(default=None, max_length=120)
 ):
     """Preview only the station used to build the committed GRU training data."""
-    _url, _org, bucket, _token = influx_settings()
     requested_location = (location or "").strip()
-    configured_location = os.getenv("GRU_FORECAST_LOCATION", "").strip()
-    training_location = configured_location or GRU_TRAINING_STATION
+    # Keep inference tied to the station represented in the committed training
+    # dataset. An environment override must not silently change model provenance.
+    training_location = GRU_TRAINING_STATION
 
     if requested_location and requested_location != training_location:
         raise HTTPException(
@@ -1829,6 +1829,8 @@ def preview_gru_24h_input(
                 "station-specific retraining and evaluation."
             ),
         )
+
+    _url, _org, bucket, _token = influx_settings()
 
     flux = (
         f"from(bucket: {json.dumps(bucket)})"
