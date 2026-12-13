@@ -2711,20 +2711,43 @@ def get_station_aqi(
     pm10_sensor_id: int = Query(default=12234786, ge=1),
     no2_sensor_id: int = Query(default=12234784, ge=1),
 ):
-    """Calculate a cautious 24-hour CPCB-style AQI from hourly sensor data."""
+    """Calculate AQI only from verified pollutant sensors at one station."""
     _url, _org, bucket, _token = influx_settings()
+    sensor_file = Path(__file__).resolve().parent / "working_sensors.json"
+    try:
+        with open(sensor_file, "r", encoding="utf-8") as handle:
+            inventory = json.load(handle)
+    except (OSError, json.JSONDecodeError) as exc:
+        raise HTTPException(status_code=503, detail="OpenAQ sensor inventory is unavailable; AQI provenance cannot be verified.") from exc
 
-    sensor_specs = [
-        ("pm25", pm25_sensor_id, "ug/m3"),
-        ("pm10", pm10_sensor_id, "ug/m3"),
-        ("no2", no2_sensor_id, "ppb"),
-    ]
+    by_id = {
+        int(item["sensor_id"]): item
+        for item in inventory
+        if isinstance(item, dict) and str(item.get("sensor_id", "")).isdigit()
+    }
+    requested = [("pm25", pm25_sensor_id), ("pm10", pm10_sensor_id), ("no2", no2_sensor_id)]
+    resolved = []
+    aliases = {"pm2.5": "pm25", "pm2_5": "pm25", "nitrogen dioxide": "no2"}
+    for expected, sensor_id in requested:
+        metadata = by_id.get(sensor_id)
+        if metadata is None:
+            raise HTTPException(status_code=422, detail=f"Sensor {sensor_id} is not in the verified OpenAQ sensor inventory.")
+        raw_parameter = str(metadata.get("parameter") or "").strip().lower()
+        actual = aliases.get(raw_parameter, raw_parameter)
+        if actual != expected:
+            raise HTTPException(status_code=422, detail=f"Sensor {sensor_id} measures {actual}, not {expected}.")
+        station = str(metadata.get("station") or "").strip()
+        if not station:
+            raise HTTPException(status_code=422, detail=f"Sensor {sensor_id} has no station name in the inventory.")
+        resolved.append((expected, sensor_id, station, metadata.get("units")))
 
-    pollutant_results = {}
-    sub_indices = {}
+    if len({item[2] for item in resolved}) != 1:
+        raise HTTPException(status_code=422, detail="All AQI pollutant sensors must belong to the same monitoring station.")
+    station_name = resolved[0][2]
+
+    pollutant_results, sub_indices = {}, {}
     minimum_samples = 16
-
-    for pollutant, sensor_id, unit in sensor_specs:
+    for pollutant, sensor_id, _station, source_unit in resolved:
         sensor_location = f"OpenAQ sensor {sensor_id}"
         flux = (
             f"from(bucket: {json.dumps(bucket)})"
@@ -2735,43 +2758,32 @@ def get_station_aqi(
             ' |> sort(columns: ["_time"])'
             " |> limit(n: 100)"
         )
-
         rows = parse_influx_csv(run_flux_query(flux))
-        values = []
-        timestamps = []
+        values, timestamps = [], []
         for row in rows:
-            raw_value = row.get("_value")
-            if raw_value in (None, ""):
+            raw = row.get("_value")
+            if raw in (None, ""):
                 continue
             try:
-                value = float(raw_value)
+                value = float(raw)
             except (TypeError, ValueError):
                 continue
             if not math.isfinite(value) or value < 0:
                 continue
             values.append(value)
             if row.get("_time"):
-                timestamps.append(row.get("_time"))
-
-        sample_count = len(values)
-        average = sum(values) / sample_count if sample_count else None
-        converted = (
-            convert_to_cpcb_units(pollutant, average, unit)
-            if average is not None
-            else None
-        )
-        sub_index = (
-            calculate_sub_index(pollutant, converted)
-            if converted is not None and sample_count >= minimum_samples
-            else None
-        )
-
+                timestamps.append(row["_time"])
+        count = len(values)
+        average = sum(values) / count if count else None
+        converted = convert_to_cpcb_units(pollutant, average, source_unit) if average is not None else None
+        sub_index = calculate_sub_index(pollutant, converted) if converted is not None and count >= minimum_samples else None
         pollutant_results[pollutant] = {
             "sensor_id": sensor_id,
-            "source_unit": unit,
+            "station": station_name,
+            "source_unit": source_unit,
             "average_24h": round(average, 3) if average is not None else None,
             "cpcb_unit_concentration": round(converted, 3) if converted is not None else None,
-            "sample_count": sample_count,
+            "sample_count": count,
             "required_samples": minimum_samples,
             "sub_index": sub_index,
             "latest_observation": max(timestamps) if timestamps else None,
@@ -2781,14 +2793,10 @@ def get_station_aqi(
     overall = calculate_overall_aqi(sub_indices)
     return {
         "source": "InfluxDB historical OpenAQ data",
-        "station": "R K Puram, Delhi - DPCC",
+        "station": station_name,
         "averaging_period": "24 hours",
         "minimum_valid_hourly_samples_per_pollutant": minimum_samples,
         "aqi": overall,
         "pollutants": pollutant_results,
-        "message": (
-            None
-            if overall is not None
-            else "Insufficient valid hourly data for all three pollutants in the last 24 hours. AQI was not calculated."
-        ),
+        "message": None if overall is not None else "Insufficient valid hourly data for all three pollutants in the last 24 hours. AQI was not calculated.",
     }
