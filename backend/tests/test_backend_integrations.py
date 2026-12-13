@@ -195,5 +195,29 @@ class TestGRUInference(unittest.TestCase):
         self.assertEqual(caught.exception.status_code, 503)
 
 
+    def test_gru_preview_rejects_station_other_than_training_station(self):
+        with patch.object(main, "influx_settings") as settings:
+            with self.assertRaises(HTTPException) as caught:
+                main.preview_gru_24h_input(location="Savta Mali Nagar, Pimpri-Chinchwad - IITM")
+        self.assertEqual(caught.exception.status_code, 409)
+        settings.assert_not_called()
+
+    def test_gru_preview_queries_only_training_station(self):
+        csv_payload = (
+            "#datatype,string,long,dateTime:RFC3339,double,string,string,string\n"
+            "#group,false,false,false,false,true,true,true\n"
+            "result,table,_time,_value,_field,location\n"
+            ",,2026-12-13T06:00:00Z,25.0,pm25,R K Puram, Delhi - DPCC\n"
+        )
+        with (
+            patch.object(main, "influx_settings", return_value=("url", "org", "bucket", "token")),
+            patch.object(main, "run_flux_query", return_value=csv_payload) as query,
+        ):
+            result = main.preview_gru_24h_input(location=None)
+        self.assertEqual(result["station"], main.GRU_TRAINING_STATION)
+        self.assertIn('r.location == "R K Puram, Delhi - DPCC"', query.call_args.args[0])
+        self.assertFalse(result["has_24_consecutive_fresh_hours"])
+
+
 if __name__ == "__main__":
     unittest.main()
