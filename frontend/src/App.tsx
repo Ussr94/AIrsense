@@ -416,9 +416,8 @@ const lastMapCenterRef = useRef<Coordinates | null>(null)
         setLocation(`Live location: ${coordinateLabel}`)
         setLocationInput(coordinateLabel)
         setGpsStatus('active')
-        setGpsMessage(
-          `GPS active · Accuracy approximately ${Math.round(point.accuracy)} metres`,
-        )
+        // Keep successful GPS status out of the dashboard cards; errors remain visible. 
+        setGpsMessage('')
 
         // Refresh OpenAQ on the first fix, then only after 500 m movement
         // and at least 60 seconds since the previous automatic refresh.
