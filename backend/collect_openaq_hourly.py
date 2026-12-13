@@ -11,7 +11,14 @@ import argparse
 import json
 import math
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
+
+from dotenv import load_dotenv
+
+# Load the backend's private local configuration for standalone scheduled runs.
+# Existing process environment variables take precedence over values in .env.
+load_dotenv(Path(__file__).resolve().with_name('.env'), override=False)
 
 import main
 
