@@ -49,7 +49,7 @@ The committed held-out multi-horizon prediction artifact was independently evalu
 | +21h | 39.35 | 43.45 | GRU |
 | +24h | 38.64 | 24.12 | Persistence |
 
-A leakage-aware experiment runner is now available at `backend/experiment_gru.py`. It uses chronological train/validation/test periods, a small GRU search selected on validation only, and a final untouched test comparison against persistence. It saves any candidate model separately and never overwrites the current production model. Run it using the manual GitHub Actions workflow `.github/workflows/gru-experiment.yml` or from the backend environment with `python experiment_gru.py`. The experiment has been added to the repository, but **has not yet been executed**; no improved weights or improved accuracy are claimed.\n\nThe current model is not consistently better than the persistence baseline. Its R² values are negative at most horizons in the committed metrics. **Do not claim that the GRU is accurate or production-validated.**
+A leakage-aware experiment runner is available at `backend/experiment_gru.py`. It uses chronological train/validation/test periods, selects a small GRU configuration using validation MAE only, and evaluates once on a later untouched test period against persistence. The GitHub Actions experiment completed successfully (run 49141853223). It used 139 training sequences, 57 validation sequences, and only 16 held-out test sequences. The selected configuration was GRU 16 units with 0.2 dropout and 7 epochs.\n\n| Horizon | Candidate GRU MAE (µg/m³) | Persistence MAE (µg/m³) | Lower MAE |\n|---:|---:|---:|---|\n| +3h | 38.13 | 46.81 | GRU |\n| +6h | 44.34 | 61.63 | GRU |\n| +9h | 41.20 | 70.38 | GRU |\n| +12h | 33.43 | 73.50 | GRU |\n| +15h | 50.86 | 70.13 | GRU |\n| +18h | 38.73 | 67.06 | GRU |\n| +21h | 39.06 | 43.88 | GRU |\n| +24h | 54.50 | 19.06 | Persistence |\n\nOverall held-out MAE was 42.53 µg/m³ for the candidate versus 56.55 µg/m³ for persistence. However, the candidate loses badly at +24h and the test set contains only 16 sequences. **This is a promising experiment, not sufficient evidence for production deployment.** The candidate model and scalers were saved as CI artifacts/separate candidate files; the existing production model was not overwritten. Do not claim the candidate is accurate or production-validated. Collect more verified hourly data and repeat evaluation before considering deployment.
 
 The automatic forecast is restricted to the training station, R K Puram, Delhi - DPCC, and requires 24 consecutive hourly observations that are no more than three hours old. The model returns PM2.5 concentration forecasts, not composite CPCB AQI. Accuracy improvement and any extension to a 48-hour horizon are future work; do not change model weights or architecture without a reproducible time-based validation and unit audit.
 
@@ -58,7 +58,7 @@ The automatic forecast is restricted to the training station, R K Puram, Delhi -
 At the last recorded verification:
 
 - Local backend suite: **32 tests passed**.
-- GitHub Actions backend checks: **passed**.
+- GitHub Actions backend checks: **passed** (latest run after the GRU test-fixture fix).
 - GitHub Actions frontend TypeScript/Vite production build: **passed**.
 - CI runs offline/mock external services. A green CI run does not prove that local InfluxDB, OpenAQ, OpenWeatherMap, OSRM, or the user's browser session is live and correctly configured.
 
@@ -101,7 +101,7 @@ Perform these checks in the running browser application after the local smoke te
 
 ## Known limitations / future work
 
-- GRU accuracy needs further work using more representative, verified hourly training data, consistent pollutant units, chronological validation, and comparison with persistence. The new experiment runner is committed but its run and results are pending. Do not tune against the held-out test set.
+- GRU accuracy needs further work using more representative, verified hourly training data, consistent pollutant units, chronological validation, and comparison with persistence. The experiment runner completed, but the small test set and weak +24h result mean the candidate is not approved for deployment. Do not tune against the held-out test set.
 - A 48-hour GRU forecast is not implemented.
 - Forecast values are PM2.5 estimates, not a full multi-pollutant AQI forecast.
 - Live provider/database availability depends on valid local credentials, network access, and the services being operational.
