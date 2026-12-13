@@ -26,7 +26,7 @@ class TestGruExperimentData(unittest.TestCase):
                 load_data(path)
 
     def test_sequence_builder_does_not_bridge_missing_hours(self):
-        times = pd.date_range("2026-01-01", periods=100, freq="h", tz="UTC")
+        times = pd.date_range("2026-01-01", periods=160, freq="h", tz="UTC")
         frame = pd.DataFrame({
             "timestamp": times,
             "pm25": range(100), "pm10": range(100), "no2": range(100),
@@ -36,10 +36,11 @@ class TestGruExperimentData(unittest.TestCase):
         frame.loc[40, "no2"] = float("nan")
         result = build_sequences(
             frame,
-            train_end=times[59],
-            validation_end=times[79],
+            train_end=times[79],
+            validation_end=times[109],
         )
         for name in ("train", "validation", "test"):
+            self.assertGreater(len(result[name]), 0, name)
             for item in result[name]:
                 self.assertTrue(pd.notna(item["y"]).all())
                 self.assertEqual(item["x"].shape, (24, 3))
