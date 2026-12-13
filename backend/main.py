@@ -1805,12 +1805,12 @@ def get_readings(
         "readings": readings,
     }
 
-@app.get("/api/forecast/gru-24h/input-preview")
 # The committed GRU training CSV was prepared from this station's hourly
 # series. Do not apply this model to Pune or another station without retraining.
 GRU_TRAINING_STATION = "R K Puram, Delhi - DPCC"
 
 
+@app.get("/api/forecast/gru-24h/input-preview")
 def preview_gru_24h_input(
     location: str | None = Query(default=None, max_length=120)
 ):
