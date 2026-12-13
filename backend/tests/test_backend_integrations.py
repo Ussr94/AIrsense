@@ -35,10 +35,10 @@ class FakeModel:
 class TestInfluxParsing(unittest.TestCase):
     def test_parse_flux_csv_skips_annotations_and_metadata(self):
         payload = (
-            "#datatype,string,long,dateTime:RFC3339,double,string,string\\n"
-            "#group,false,false,false,false,true,true\\n"
-            "result,table,_time,_value,_field,location\\n"
-            ",,2026-12-13T00:00:00Z,22.5,pm25,Pune\\n"
+            "#datatype,string,long,dateTime:RFC3339,double,string,string\n"
+            "#group,false,false,false,false,true,true\n"
+            "result,table,_time,_value,_field,location\n"
+            ",,2026-12-13T00:00:00Z,22.5,pm25,Pune\n"
         )
         rows = main.parse_influx_csv(payload)
         self.assertEqual(len(rows), 1)
