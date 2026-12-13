@@ -113,3 +113,53 @@ def ordinary_kriging(df, latitude, longitude):
     if not math.isfinite(estimate) or not math.isfinite(variance):
         raise ValueError("Kriging produced a non-finite result.")
     return estimate, max(0.0, variance)
+
+
+
+def leave_one_out_validation(df, minimum_stations=5):
+    """Evaluate kriging by holding out each station once (LOOCV).
+
+    At least five stations are required so each held-out fold retains the
+    four stations required by ordinary_kriging. Returns observed/predicted
+    pairs and aggregate MAE, RMSE and bias.
+    """
+    required = {"latitude", "longitude", "pm25"}
+    if not required.issubset(df.columns):
+        raise ValueError("Dataset must contain latitude, longitude and pm25.")
+    valid = df.copy()
+    for column in ("latitude", "longitude", "pm25"):
+        valid[column] = __import__("pandas").to_numeric(valid[column], errors="coerce")
+    valid = valid.dropna(subset=["latitude", "longitude", "pm25"]).reset_index(drop=True)
+    if len(valid) < minimum_stations:
+        raise ValueError(
+            f"Leave-one-out validation requires at least {minimum_stations} valid stations."
+        )
+
+    rows = []
+    for index, held_out in valid.iterrows():
+        training = valid.drop(index=index).reset_index(drop=True)
+        predicted, variance = ordinary_kriging(
+            training,
+            float(held_out["latitude"]),
+            float(held_out["longitude"]),
+        )
+        observed = float(held_out["pm25"])
+        error = predicted - observed
+        rows.append({
+            "station": str(held_out.get("station", f"station_{index + 1}")),
+            "observed_pm25": observed,
+            "predicted_pm25": float(predicted),
+            "error": float(error),
+            "absolute_error": abs(float(error)),
+            "kriging_variance": float(variance),
+        })
+
+    errors = np.asarray([row["error"] for row in rows], dtype=float)
+    return {
+        "validation_method": "leave_one_station_out",
+        "station_count": len(rows),
+        "mae": float(np.mean(np.abs(errors))),
+        "rmse": float(np.sqrt(np.mean(errors ** 2))),
+        "bias": float(np.mean(errors)),
+        "results": rows,
+    }
