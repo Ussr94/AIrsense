@@ -726,19 +726,25 @@ const lastMapCenterRef = useRef<Coordinates | null>(null)
 
   async function loadForecast() {
     setForecastLoading(true)
-    setForecastMessage('Generating GRU forecast...')
+    setForecastData(null)
+    setForecastMessage('Checking station data and generating GRU forecast...')
     try {
-      const response = await fetch(
-        `${API}/api/forecast/gru-24h/automatic`,
-      )
-      const body = await response.json()
-      if (!response.ok) throw new Error(body.detail || 'Could not load forecast.')
-      if (!Array.isArray(body.forecast) || !body.forecast.length) {
-        throw new Error('Forecast data is empty.')
+      const response = await fetch(`${API}/api/forecast/gru-24h/automatic`)
+      const body = await response.json().catch(() => ({}))
+      if (!response.ok) {
+        throw new Error(
+          typeof body.detail === 'string'
+            ? body.detail
+            : 'Forecast request failed (HTTP ' + response.status + ').',
+        )
+      }
+      if (!Array.isArray(body.forecast) || body.forecast.length !== 8) {
+        throw new Error('The GRU service returned an incomplete forecast.')
       }
       setForecastData(body)
-      setForecastMessage('Forecast loaded.')
+      setForecastMessage('Forecast loaded. Check the data-quality warning before interpreting it.')
     } catch (error) {
+      setForecastData(null)
       setForecastMessage(error instanceof Error ? error.message : 'Forecast unavailable.')
     } finally {
       setForecastLoading(false)
