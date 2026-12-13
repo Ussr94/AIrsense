@@ -1877,16 +1877,23 @@ def preview_gru_24h_input(
         latest_age = (
             (now - valid[-1][0]).total_seconds() / 3600 if valid else float("inf")
         )
-        consecutive = 0
+        # Count only the consecutive hourly run ending at the newest reading.
+        # An older 24-hour run must not make a station appear forecast-ready
+        # when its latest observations contain gaps.
+        latest_consecutive = 0
         if valid:
-            run_length = 1
-            for index in range(1, len(valid)):
-                if (valid[index][0] - valid[index - 1][0]).total_seconds() == 3600:
-                    run_length += 1
-                else:
-                    run_length = 1
-                consecutive = max(consecutive, run_length)
-        is_usable = len(valid) >= 24 and consecutive >= 24 and 0 <= latest_age <= 3
+            latest_consecutive = 1
+            for index in range(len(valid) - 1, 0, -1):
+                difference = (
+                    valid[index][0] - valid[index - 1][0]
+                ).total_seconds()
+                if difference != 3600:
+                    break
+                latest_consecutive += 1
+        is_usable = (
+            latest_consecutive >= 24
+            and 0 <= latest_age <= 3
+        )
         preferred_tie_break = int(station_name == preferred_location)
         return (is_usable, -latest_age, len(valid), preferred_tie_break, station_name, valid)
 
