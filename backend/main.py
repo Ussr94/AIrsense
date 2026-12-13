@@ -1406,6 +1406,15 @@ def predict_spatial_pm25_kriging(request: KrigingRequest):
             status_code=500,
             detail="Kriging calculation returned an invalid result.",
         )
+    if estimate < 0:
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                "Kriging returned a physically impossible negative PM2.5 "
+                "estimate. The current local variogram is not validated; use "
+                "the IDW estimate until Kriging passes held-out validation."
+            ),
+        )
 
     return {
         "source": "OpenAQ nearby monitoring stations",
@@ -1460,10 +1469,15 @@ def validate_spatial_kriging(request: KrigingRequest):
     report["data_timestamp"] = nearby["data_timestamp"]
     report["freshness_window_hours"] = nearby["freshness_window_hours"]
     report["stations_used"] = stations
+    report["kriging_usable"] = (
+        report["negative_prediction_count"] == 0
+        and report["kriging"]["mae"] < report["idw_baseline"]["mae"]
+    )
     report["interpretation"] = (
-        "Local leave-one-station-out validation. Lower MAE and RMSE indicate "
-        "better held-out accuracy. This small-area sample is not a universal "
-        "accuracy guarantee."
+        "Local leave-one-station-out validation. Kriging is marked usable "
+        "only when it produces no negative PM2.5 predictions and its MAE is "
+        "lower than the IDW baseline. This small-area sample is not a "
+        "universal accuracy guarantee."
     )
     return report
 
