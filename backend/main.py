@@ -1733,55 +1733,104 @@ def get_readings(
     }
 
 @app.get("/api/forecast/gru-24h/input-preview")
-def preview_gru_24h_input():
+def preview_gru_24h_input(
+    station: str = "R K Puram, Delhi - DPCC"
+):
+    """Build hourly GRU inputs from the mapped OpenAQ pollutant sensors."""
+    if not isinstance(station, str):
+        raise HTTPException(status_code=422, detail="Station must be a text value.")
+    station = station.strip()
+    if not station or len(station) > 120:
+        raise HTTPException(status_code=422, detail="Station must contain between 1 and 120 characters.")
+
     _url, _org, bucket, _token = influx_settings()
+    station_sensors = {
+        "R K Puram, Delhi - DPCC": {
+            "pm25": 12234787, "pm10": 12234786, "no2": 12234784,
+        },
+        "Mhada Colony, Pune - IITM": {
+            "pm25": 12236443, "pm10": 12236442, "no2": 12236440,
+        },
+    }
+    sensors = station_sensors.get(station)
+    if not sensors:
+        raise HTTPException(status_code=404, detail=f"No verified three-pollutant sensor mapping is configured for '{station}'.")
 
-    pm25_sensor = "OpenAQ sensor 12234787"
-    pm10_sensor = "OpenAQ sensor 12234786"
-    no2_sensor = "OpenAQ sensor 12234784"
+    locations = {f"OpenAQ sensor {sensor_id}": pollutant for pollutant, sensor_id in sensors.items()}
+    location_filter = " or ".join(f"r.location == {json.dumps(location)}" for location in locations)
 
+    # Query raw points instead of pivoting. OpenAQ has used both pm25 and
+    # pm2.5/pm2_5 field labels; pivoting only on canonical names dropped them.
     flux = (
         f"from(bucket: {json.dumps(bucket)})"
         ' |> range(start: -30d)'
         ' |> filter(fn: (r) => r._measurement == "air_quality")'
-        ' |> filter(fn: (r) => '
-        f'r.location == {json.dumps(pm25_sensor)} or '
-        f'r.location == {json.dumps(pm10_sensor)} or '
-        f'r.location == {json.dumps(no2_sensor)})'
-        ' |> filter(fn: (r) => '
-        'r._field == "pm25" or '
-        'r._field == "pm10" or '
-        'r._field == "no2")'
-        ' |> aggregateWindow(every: 1h, fn: mean, createEmpty: false)'
-        ' |> group(columns: [])'
-        ' |> pivot(rowKey: ["_time"], columnKey: ["_field"], valueColumn: "_value")'
-        ' |> keep(columns: ["_time", "pm25", "pm10", "no2"])'
-        # Fetch the newest rows first, limit them, then return chronological order.
+        f" |> filter(fn: (r) => {location_filter})"
+        ' |> keep(columns: ["_time", "location", "_field", "_value"])'
         ' |> sort(columns: ["_time"], desc: true)'
-        ' |> limit(n: 100)'
-        ' |> sort(columns: ["_time"])'
+        ' |> limit(n: 10000)'
     )
+    rows = parse_influx_csv(run_flux_query(flux))
 
-    raw_data = run_flux_query(flux)
-    rows = parse_influx_csv(raw_data)
+    aliases = {
+        "pm25": "pm25", "pm2.5": "pm25", "pm2_5": "pm25",
+        "pm10": "pm10", "no2": "no2",
+        "nitrogen dioxide": "no2",
+    }
+    hourly_values = {}
+    for row in rows:
+        location = row.get("location")
+        expected_pollutant = locations.get(location)
+        if not expected_pollutant:
+            continue
+        field = str(row.get("_field") or "").strip().lower()
+        pollutant = aliases.get(field)
+        # Only accept the expected pollutant for this sensor's location.
+        if pollutant != expected_pollutant:
+            continue
+        raw_value = row.get("_value")
+        timestamp_text = row.get("_time")
+        if raw_value in (None, "") or not timestamp_text:
+            continue
+        try:
+            value = float(raw_value)
+            timestamp = datetime.fromisoformat(str(timestamp_text).replace("Z", "+00:00"))
+            if timestamp.tzinfo is None:
+                timestamp = timestamp.replace(tzinfo=timezone.utc)
+            timestamp = timestamp.astimezone(timezone.utc)
+        except (TypeError, ValueError):
+            continue
+        if not math.isfinite(value) or value < 0:
+            continue
+        hour = timestamp.replace(minute=0, second=0, microsecond=0)
+        hourly_values.setdefault(hour, {}).setdefault(pollutant, []).append(value)
 
     preview = []
+    for hour in sorted(hourly_values):
+        values = hourly_values[hour]
+        preview.append({
+            "timestamp": hour.isoformat().replace("+00:00", "Z"),
+            "pm25": sum(values["pm25"]) / len(values["pm25"]) if values.get("pm25") else None,
+            "pm10": sum(values["pm10"]) / len(values["pm10"]) if values.get("pm10") else None,
+            "no2": sum(values["no2"]) / len(values["no2"]) if values.get("no2") else None,
+        })
 
-    for row in rows:
-        item = {
-            "timestamp": row.get("_time"),
-            "pm25": row.get("pm25"),
-            "pm10": row.get("pm10"),
-            "no2": row.get("no2"),
-        }
-        preview.append(item)
-
+    complete_count = sum(
+        1 for row in preview
+        if all(row.get(field) is not None for field in ("pm25", "pm10", "no2"))
+    )
     return {
-        "source": "influxdb",
-        "station": "R K Puram, Delhi - DPCC",
+        "source": "influxdb_openaq_sensor_hourly_alignment",
+        "station": station,
+        "sensor_ids": sensors,
         "bucket": bucket,
         "count": len(preview),
+        "complete_readings": complete_count,
         "readings": preview,
+        "note": (
+            "Raw InfluxDB points are normalized across OpenAQ pollutant field aliases "
+            "and aligned into UTC hourly buckets. Missing pollutant values are not fabricated."
+        ),
     }
 
 
@@ -2285,6 +2334,12 @@ def get_openaq_historical(
 
         parameter = item.get("parameter") or {}
         field = str(parameter.get("name") or "").lower().strip()
+        field = {
+            "pm2.5": "pm25",
+            "pm2_5": "pm25",
+            "particulate matter 2.5": "pm25",
+            "nitrogen dioxide": "no2",
+        }.get(field, field)
 
         if not re.fullmatch(r"[a-z0-9_-]+", field):
             continue
