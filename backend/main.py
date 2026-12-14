@@ -1783,11 +1783,10 @@ def preview_gru_24h_input(
         expected_pollutant = locations.get(location)
         if not expected_pollutant:
             continue
-        field = str(row.get("_field") or "").strip().lower()
-        pollutant = aliases.get(field)
-        # Only accept the expected pollutant for this sensor's location.
-        if pollutant != expected_pollutant:
-            continue
+        # Each configured OpenAQ sensor ID is pollutant-specific. Use the
+        # sensor-to-pollutant mapping as the source of truth, because OpenAQ
+        # field labels vary (for example pm25, pm2_5, or particulate names).
+        pollutant = expected_pollutant
         raw_value = row.get("_value")
         timestamp_text = row.get("_time")
         if raw_value in (None, "") or not timestamp_text:
